@@ -4,7 +4,6 @@
 const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const { addWarning, getViolationCount, resetViolations, getHistory } = require('../database');
 
-// ── Helper: parse durasi (10m, 1h, 2d) → ms ──────────────
 function parseDuration(str) {
   if (!str) return null;
   const match = str.match(/^(\d+)(s|m|h|d)$/i);
@@ -22,7 +21,6 @@ function durationLabel(ms) {
   return `${ms / 1000} detik`;
 }
 
-// ── Helper: ambil target member ───────────────────────────
 async function getMember(message, args) {
   const mention = message.mentions.members.first();
   if (mention) return mention;
@@ -32,7 +30,6 @@ async function getMember(message, args) {
   return null;
 }
 
-// ── Helper: log ke mod-log channel ───────────────────────
 async function modLog(guild, embed) {
   const ch = guild.channels.cache.find(
     c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
@@ -40,42 +37,36 @@ async function modLog(guild, embed) {
   if (ch) await ch.send({ embeds: [embed] }).catch(() => {});
 }
 
-// ══════════════════════════════════════════════════════════
-//  MODERATION COMMANDS
-// ══════════════════════════════════════════════════════════
-
 // -Briell kick [@] [alasan]
 async function cmdKick(message, args) {
   const member = await getMember(message, args);
-  if (!member) return message.reply('❌ Sebutkan siapa yang mau di-kick! Mention atau tulis ID-nya.');
-  if (!member.kickable) return message.reply('❌ Aku tidak bisa kick member ini (role terlalu tinggi atau owner).');
+  if (!member) return message.reply('Sebutkan siapa yang mau di-kick! Mention atau tulis ID-nya.');
+  if (!member.kickable) return message.reply('Aku tidak bisa kick member ini (role terlalu tinggi atau owner).');
 
   const reason = args.filter(a => !a.match(/^<@|^\d{17,20}$/)).join(' ') || 'Tidak ada alasan';
-
   await member.kick(`[Briellprstt|Bot] ${reason} — oleh ${message.author.tag}`);
 
   const embed = new EmbedBuilder()
     .setColor(0xFF4500)
-    .setTitle('👢 Member Di-Kick')
+    .setTitle('Member Di-Kick')
     .setThumbnail(member.user.displayAvatarURL())
     .addFields(
-      { name: '👤 User',     value: `${member.user.tag} (${member.id})`, inline: true },
-      { name: '🛡️ Mod',     value: message.author.tag,                  inline: true },
-      { name: '📝 Alasan',  value: reason,                               inline: false },
+      { name: 'User',    value: `${member.user.tag} (${member.id})`, inline: true },
+      { name: 'Mod',     value: message.author.tag,                  inline: true },
+      { name: 'Alasan',  value: reason,                               inline: false },
     )
     .setTimestamp()
-    .setFooter({ text: 'Briellprstt | Bot • Kick' });
+    .setFooter({ text: 'Briellprstt | Bot — Kick' });
 
   await message.reply({ embeds: [embed] });
   await modLog(message.guild, embed);
 
-  // DM ke user yang di-kick
   await member.user.send({
     embeds: [
       new EmbedBuilder()
         .setColor(0xFF4500)
-        .setTitle(`👢 Kamu Di-Kick dari ${message.guild.name}`)
-        .addFields({ name: '📝 Alasan', value: reason })
+        .setTitle(`Kamu Di-Kick dari ${message.guild.name}`)
+        .addFields({ name: 'Alasan', value: reason })
         .setTimestamp(),
     ],
   }).catch(() => {});
@@ -84,24 +75,23 @@ async function cmdKick(message, args) {
 // -Briell ban [@] [alasan]
 async function cmdBan(message, args) {
   const member = await getMember(message, args);
-  if (!member) return message.reply('❌ Sebutkan siapa yang mau di-ban!');
-  if (!member.bannable) return message.reply('❌ Aku tidak bisa ban member ini.');
+  if (!member) return message.reply('Sebutkan siapa yang mau di-ban!');
+  if (!member.bannable) return message.reply('Aku tidak bisa ban member ini.');
 
   const reason = args.filter(a => !a.match(/^<@|^\d{17,20}$/)).join(' ') || 'Tidak ada alasan';
-
   await member.ban({ reason: `[Briellprstt|Bot] ${reason}`, deleteMessageSeconds: 86400 });
 
   const embed = new EmbedBuilder()
     .setColor(0xFF0000)
-    .setTitle('🔨 Member Di-Ban')
+    .setTitle('Member Di-Ban')
     .setThumbnail(member.user.displayAvatarURL())
     .addFields(
-      { name: '👤 User',    value: `${member.user.tag} (${member.id})`, inline: true },
-      { name: '🛡️ Mod',    value: message.author.tag,                  inline: true },
-      { name: '📝 Alasan', value: reason,                               inline: false },
+      { name: 'User',   value: `${member.user.tag} (${member.id})`, inline: true },
+      { name: 'Mod',    value: message.author.tag,                  inline: true },
+      { name: 'Alasan', value: reason,                               inline: false },
     )
     .setTimestamp()
-    .setFooter({ text: 'Briellprstt | Bot • Ban' });
+    .setFooter({ text: 'Briellprstt | Bot — Ban' });
 
   await message.reply({ embeds: [embed] });
   await modLog(message.guild, embed);
@@ -110,8 +100,8 @@ async function cmdBan(message, args) {
     embeds: [
       new EmbedBuilder()
         .setColor(0xFF0000)
-        .setTitle(`🔨 Kamu Di-Ban dari ${message.guild.name}`)
-        .addFields({ name: '📝 Alasan', value: reason })
+        .setTitle(`Kamu Di-Ban dari ${message.guild.name}`)
+        .addFields({ name: 'Alasan', value: reason })
         .setTimestamp(),
     ],
   }).catch(() => {});
@@ -121,7 +111,7 @@ async function cmdBan(message, args) {
 async function cmdUnban(message, args) {
   const userId = args[0];
   if (!userId || !/^\d{17,20}$/.test(userId))
-    return message.reply('❌ Masukkan User ID yang valid!\nContoh: `-Briell unban 123456789012345678`');
+    return message.reply('Masukkan User ID yang valid!\nContoh: `-Briell unban 123456789012345678`');
 
   try {
     const ban = await message.guild.bans.fetch(userId);
@@ -129,47 +119,46 @@ async function cmdUnban(message, args) {
 
     const embed = new EmbedBuilder()
       .setColor(0x00FF88)
-      .setTitle('✅ User Di-Unban')
+      .setTitle('User Di-Unban')
       .addFields(
-        { name: '👤 User',   value: `${ban.user.tag} (${userId})`, inline: true },
-        { name: '🛡️ Mod',   value: message.author.tag,            inline: true },
+        { name: 'User', value: `${ban.user.tag} (${userId})`, inline: true },
+        { name: 'Mod',  value: message.author.tag,            inline: true },
       )
       .setTimestamp()
-      .setFooter({ text: 'Briellprstt | Bot • Unban' });
+      .setFooter({ text: 'Briellprstt | Bot — Unban' });
 
     await message.reply({ embeds: [embed] });
     await modLog(message.guild, embed);
   } catch {
-    await message.reply('❌ User tidak ditemukan di daftar ban.');
+    await message.reply('User tidak ditemukan di daftar ban.');
   }
 }
 
 // -Briell mute [@] [durasi: 10m/1h/1d]
 async function cmdMute(message, args) {
   const member = await getMember(message, args);
-  if (!member) return message.reply('❌ Sebutkan siapa yang mau di-mute!');
-  if (!member.moderatable) return message.reply('❌ Aku tidak bisa mute member ini.');
+  if (!member) return message.reply('Sebutkan siapa yang mau di-mute!');
+  if (!member.moderatable) return message.reply('Aku tidak bisa mute member ini.');
 
   const durationStr = args.find(a => /^\d+(s|m|h|d)$/i.test(a)) || '10m';
   const ms = parseDuration(durationStr);
-  if (!ms || ms > 2_419_200_000) return message.reply('❌ Durasi tidak valid! Contoh: `10m`, `1h`, `1d` (max 28 hari)');
+  if (!ms || ms > 2_419_200_000) return message.reply('Durasi tidak valid! Contoh: `10m`, `1h`, `1d` (max 28 hari)');
 
   const reason = args.filter(a => !a.match(/^<@|^\d{17,20}$/) && !/^\d+(s|m|h|d)$/i.test(a)).join(' ') || 'Tidak ada alasan';
-
   await member.timeout(ms, `[Briellprstt|Bot] ${reason}`);
 
   const embed = new EmbedBuilder()
     .setColor(0xFF8C00)
-    .setTitle('⏳ Member Di-Mute (Timeout)')
+    .setTitle('Member Di-Mute (Timeout)')
     .setThumbnail(member.user.displayAvatarURL())
     .addFields(
-      { name: '👤 User',      value: `${member.user.tag}`, inline: true },
-      { name: '⏱️ Durasi',   value: durationLabel(ms),    inline: true },
-      { name: '🛡️ Mod',      value: message.author.tag,   inline: true },
-      { name: '📝 Alasan',   value: reason,                inline: false },
+      { name: 'User',    value: `${member.user.tag}`, inline: true },
+      { name: 'Durasi',  value: durationLabel(ms),    inline: true },
+      { name: 'Mod',     value: message.author.tag,   inline: true },
+      { name: 'Alasan',  value: reason,                inline: false },
     )
     .setTimestamp()
-    .setFooter({ text: 'Briellprstt | Bot • Mute' });
+    .setFooter({ text: 'Briellprstt | Bot — Mute' });
 
   await message.reply({ embeds: [embed] });
   await modLog(message.guild, embed);
@@ -178,20 +167,20 @@ async function cmdMute(message, args) {
 // -Briell unmute [@]
 async function cmdUnmute(message, args) {
   const member = await getMember(message, args);
-  if (!member) return message.reply('❌ Sebutkan siapa yang mau di-unmute!');
-  if (!member.isCommunicationDisabled()) return message.reply('ℹ️ Member ini tidak sedang di-mute.');
+  if (!member) return message.reply('Sebutkan siapa yang mau di-unmute!');
+  if (!member.isCommunicationDisabled()) return message.reply('Member ini tidak sedang di-mute.');
 
   await member.timeout(null, `[Briellprstt|Bot] Unmute oleh ${message.author.tag}`);
 
   const embed = new EmbedBuilder()
     .setColor(0x00FF88)
-    .setTitle('🔊 Member Di-Unmute')
+    .setTitle('Member Di-Unmute')
     .addFields(
-      { name: '👤 User', value: member.user.tag, inline: true },
-      { name: '🛡️ Mod',  value: message.author.tag, inline: true },
+      { name: 'User', value: member.user.tag,    inline: true },
+      { name: 'Mod',  value: message.author.tag, inline: true },
     )
     .setTimestamp()
-    .setFooter({ text: 'Briellprstt | Bot • Unmute' });
+    .setFooter({ text: 'Briellprstt | Bot — Unmute' });
 
   await message.reply({ embeds: [embed] });
   await modLog(message.guild, embed);
@@ -200,7 +189,7 @@ async function cmdUnmute(message, args) {
 // -Briell warn [@] [alasan]
 async function cmdWarn(message, args) {
   const member = await getMember(message, args);
-  if (!member) return message.reply('❌ Sebutkan siapa yang mau diwarnin!');
+  if (!member) return message.reply('Sebutkan siapa yang mau diwarnin!');
 
   const reason = args.filter(a => !a.match(/^<@|^\d{17,20}$/)).join(' ') || 'Tidak ada alasan';
   await addWarning(member.id, message.guild.id, message.author.id, reason);
@@ -208,15 +197,15 @@ async function cmdWarn(message, args) {
 
   const embed = new EmbedBuilder()
     .setColor(0xFFFF00)
-    .setTitle('⚠️ Peringatan Diberikan')
+    .setTitle('Peringatan Diberikan')
     .addFields(
-      { name: '👤 User',           value: member.user.tag, inline: true },
-      { name: '📊 Total Warn',     value: `${count}x`,     inline: true },
-      { name: '🛡️ Mod',           value: message.author.tag, inline: true },
-      { name: '📝 Alasan',         value: reason,          inline: false },
+      { name: 'User',       value: member.user.tag,    inline: true },
+      { name: 'Total Warn', value: `${count}x`,        inline: true },
+      { name: 'Mod',        value: message.author.tag, inline: true },
+      { name: 'Alasan',     value: reason,             inline: false },
     )
     .setTimestamp()
-    .setFooter({ text: 'Briellprstt | Bot • Warn' });
+    .setFooter({ text: 'Briellprstt | Bot — Warn' });
 
   await message.reply({ embeds: [embed] });
   await modLog(message.guild, embed);
@@ -225,10 +214,10 @@ async function cmdWarn(message, args) {
     embeds: [
       new EmbedBuilder()
         .setColor(0xFFFF00)
-        .setTitle(`⚠️ Kamu Mendapat Peringatan di ${message.guild.name}`)
+        .setTitle(`Kamu Mendapat Peringatan di ${message.guild.name}`)
         .addFields(
-          { name: '📝 Alasan', value: reason },
-          { name: '📊 Total', value: `${count}x peringatan` },
+          { name: 'Alasan', value: reason },
+          { name: 'Total',  value: `${count}x peringatan` },
         )
         .setTimestamp(),
     ],
@@ -237,21 +226,21 @@ async function cmdWarn(message, args) {
 
 // -Briell warnings [@]
 async function cmdWarnings(message, args) {
-  const target = message.mentions.users.first() || message.author;
+  const target  = message.mentions.users.first() || message.author;
   const history = await getHistory(target.id, message.guild.id);
   const count   = await getViolationCount(target.id, message.guild.id);
 
   const embed = new EmbedBuilder()
     .setColor(0xFF8C00)
-    .setTitle(`📋 Riwayat Pelanggaran — ${target.username}`)
+    .setTitle(`Riwayat Pelanggaran — ${target.username}`)
     .setThumbnail(target.displayAvatarURL())
     .setDescription(
       history.length
         ? history.map((h, i) => `**${i + 1}.** \`${h.type}\` — ${h.reason}\n┗ ${h.date}`).join('\n\n')
-        : '✅ Tidak ada pelanggaran.'
+        : 'Tidak ada pelanggaran.'
     )
-    .addFields({ name: '📊 Total (30 hari)', value: `${count}x`, inline: true })
-    .setFooter({ text: 'Briellprstt | Bot • Violations' })
+    .addFields({ name: 'Total (30 hari)', value: `${count}x`, inline: true })
+    .setFooter({ text: 'Briellprstt | Bot — Violations' })
     .setTimestamp();
 
   await message.reply({ embeds: [embed] });
@@ -261,13 +250,13 @@ async function cmdWarnings(message, args) {
 async function cmdClear(message, args) {
   const amount = parseInt(args[0]);
   if (isNaN(amount) || amount < 1 || amount > 100)
-    return message.reply('❌ Masukkan angka antara 1–100!\nContoh: `-Briell clear 10`');
+    return message.reply('Masukkan angka antara 1-100!\nContoh: `-Briell clear 10`');
 
   await message.delete().catch(() => {});
   const deleted = await message.channel.bulkDelete(amount, true).catch(() => null);
 
   const reply = await message.channel.send(
-    `🗑️ **${deleted?.size || 0}** pesan berhasil dihapus oleh ${message.author}.`
+    `**${deleted?.size || 0}** pesan berhasil dihapus oleh ${message.author}.`
   );
   setTimeout(() => reply.delete().catch(() => {}), 4000);
 }
@@ -276,13 +265,13 @@ async function cmdClear(message, args) {
 async function cmdSlowmode(message, args) {
   const seconds = parseInt(args[0]);
   if (isNaN(seconds) || seconds < 0 || seconds > 21600)
-    return message.reply('❌ Masukkan detik antara 0–21600!\nContoh: `-Briell slowmode 5` | `-Briell slowmode 0` untuk off');
+    return message.reply('Masukkan detik antara 0-21600!\nContoh: `-Briell slowmode 5` | `-Briell slowmode 0` untuk off');
 
   await message.channel.setRateLimitPerUser(seconds, `[Briellprstt|Bot] oleh ${message.author.tag}`);
   await message.reply(
     seconds === 0
-      ? '✅ Slowmode **dinonaktifkan**.'
-      : `✅ Slowmode diset ke **${seconds} detik**.`
+      ? 'Slowmode **dinonaktifkan**.'
+      : `Slowmode diset ke **${seconds} detik**.`
   );
 }
 
@@ -291,7 +280,7 @@ async function cmdLock(message) {
   await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, {
     SendMessages: false,
   });
-  await message.reply('🔒 Channel ini **dikunci**. Hanya moderator yang bisa mengirim pesan.');
+  await message.reply('Channel ini **dikunci**. Hanya moderator yang bisa mengirim pesan.');
 }
 
 // -Briell unlock
@@ -299,7 +288,7 @@ async function cmdUnlock(message) {
   await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, {
     SendMessages: null,
   });
-  await message.reply('🔓 Channel ini **dibuka** kembali.');
+  await message.reply('Channel ini **dibuka** kembali.');
 }
 
 module.exports = {
