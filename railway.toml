@@ -1,5 +1,9 @@
 [build]
 builder = "NIXPACKS"
+nixpacksPlan = "nodejs"
+
+[build.nixpacks]
+pkgs = ["nodejs_20", "python3", "pkg-config", "nodePackages.node-gyp"]
 
 [deploy]
 startCommand = "node index.js"
