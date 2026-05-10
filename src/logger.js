@@ -15,18 +15,17 @@ function timestamp() {
   return new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
 }
 
-function log(level, emoji, color, ...args) {
-  console.log(`${color}${COLORS.bold}[${timestamp()}] ${emoji} [${level}]${COLORS.reset}`, ...args);
+function log(level, color, ...args) {
+  console.log(`${color}${COLORS.bold}[${timestamp()}] [${level}]${COLORS.reset}`, ...args);
 }
 
 const logger = {
-  info:  (...a) => log('INFO',  'ℹ️ ', COLORS.cyan,   ...a),
-  warn:  (...a) => log('WARN',  '⚠️ ', COLORS.yellow, ...a),
-  error: (...a) => log('ERROR', '❌', COLORS.red,    ...a),
-  ok:    (...a) => log('OK',    '✅', COLORS.green,  ...a),
+  info:  (...a) => log('INFO',  COLORS.cyan,   ...a),
+  warn:  (...a) => log('WARN',  COLORS.yellow, ...a),
+  error: (...a) => log('ERROR', COLORS.red,    ...a),
+  ok:    (...a) => log('OK',    COLORS.green,  ...a),
 };
 
-// Placeholder untuk webhook alert (opsional)
 async function sendAlert(webhookUrl, embed) {
   if (!webhookUrl) return;
   try {
