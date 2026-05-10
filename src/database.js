@@ -1,117 +1,103 @@
 // ─────────────────────────────────────────────
-//  database.js — Penyimpanan Pelanggaran (SQLite)
+//  database.js — Penyimpanan Pelanggaran (sql.js)
 // ─────────────────────────────────────────────
-const Database = require('better-sqlite3');
-const path     = require('path');
+const initSqlJs = require('sql.js');
+const path = require('path');
+const fs = require('fs');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'violations.db');
-
-// Pastikan folder data ada
-const fs = require('fs');
 const dir = path.dirname(DB_PATH);
 if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
-const db = new Database(DB_PATH);
+let db;
 
-// ── Inisialisasi Tabel ────────────────────────────────────
-db.exec(`
-  CREATE TABLE IF NOT EXISTS violations (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id   TEXT    NOT NULL,
-    guild_id  TEXT    NOT NULL,
-    type      TEXT    NOT NULL,
-    reason    TEXT,
-    timestamp INTEGER DEFAULT (strftime('%s','now'))
-  );
+async function getDb() {
+  if (db) return db;
+  const SQL = await initSqlJs();
+  if (fs.existsSync(DB_PATH)) {
+    const fileBuffer = fs.readFileSync(DB_PATH);
+    db = new SQL.Database(fileBuffer);
+  } else {
+    db = new SQL.Database();
+  }
+  db.run(`
+    CREATE TABLE IF NOT EXISTS violations (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id   TEXT    NOT NULL,
+      guild_id  TEXT    NOT NULL,
+      type      TEXT    NOT NULL,
+      reason    TEXT,
+      timestamp INTEGER DEFAULT (strftime('%s','now'))
+    );
+    CREATE TABLE IF NOT EXISTS warnings (
+      id        INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id   TEXT    NOT NULL,
+      guild_id  TEXT    NOT NULL,
+      mod_id    TEXT,
+      reason    TEXT,
+      timestamp INTEGER DEFAULT (strftime('%s','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_violations_user_guild
+      ON violations(user_id, guild_id);
+  `);
+  save();
+  return db;
+}
 
-  CREATE TABLE IF NOT EXISTS warnings (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id   TEXT    NOT NULL,
-    guild_id  TEXT    NOT NULL,
-    mod_id    TEXT,
-    reason    TEXT,
-    timestamp INTEGER DEFAULT (strftime('%s','now'))
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_violations_user_guild
-    ON violations(user_id, guild_id);
-`);
-
-// ── Log Pelanggaran ───────────────────────────────────────
-const stmtInsert = db.prepare(`
-  INSERT INTO violations (user_id, guild_id, type, reason)
-  VALUES (@userId, @guildId, @type, @reason)
-`);
+function save() {
+  if (!db) return;
+  const data = db.export();
+  fs.writeFileSync(DB_PATH, Buffer.from(data));
+}
 
 async function logViolation(userId, guildId, type, reason) {
   try {
-    stmtInsert.run({ userId, guildId, type, reason });
-  } catch (e) {
-    console.error('DB logViolation error:', e.message);
-  }
+    const d = await getDb();
+    d.run('INSERT INTO violations (user_id, guild_id, type, reason) VALUES (?,?,?,?)',
+      [userId, guildId, type, reason]);
+    save();
+  } catch (e) { console.error('DB logViolation error:', e.message); }
 }
-
-// ── Hitung Pelanggaran (30 hari terakhir) ─────────────────
-const stmtCount = db.prepare(`
-  SELECT COUNT(*) as total
-  FROM violations
-  WHERE user_id = @userId
-    AND guild_id = @guildId
-    AND timestamp > strftime('%s','now') - 2592000
-`);
 
 async function getViolationCount(userId, guildId) {
   try {
-    const row = stmtCount.get({ userId, guildId });
-    return row?.total ?? 0;
-  } catch (e) {
-    console.error('DB getViolationCount error:', e.message);
-    return 0;
-  }
+    const d = await getDb();
+    const res = d.exec(
+      `SELECT COUNT(*) as total FROM violations WHERE user_id=? AND guild_id=? AND timestamp > strftime('%s','now') - 2592000`,
+      [userId, guildId]
+    );
+    return res[0]?.values[0][0] ?? 0;
+  } catch (e) { console.error('DB getViolationCount error:', e.message); return 0; }
 }
-
-// ── Tambah Manual Warning ─────────────────────────────────
-const stmtWarn = db.prepare(`
-  INSERT INTO warnings (user_id, guild_id, mod_id, reason)
-  VALUES (@userId, @guildId, @modId, @reason)
-`);
 
 async function addWarning(userId, guildId, modId, reason) {
   try {
-    stmtWarn.run({ userId, guildId, modId, reason });
-  } catch (e) {
-    console.error('DB addWarning error:', e.message);
-  }
+    const d = await getDb();
+    d.run('INSERT INTO warnings (user_id, guild_id, mod_id, reason) VALUES (?,?,?,?)',
+      [userId, guildId, modId, reason]);
+    save();
+  } catch (e) { console.error('DB addWarning error:', e.message); }
 }
-
-// ── Ambil Riwayat ─────────────────────────────────────────
-const stmtHistory = db.prepare(`
-  SELECT type, reason, datetime(timestamp, 'unixepoch') as date
-  FROM violations
-  WHERE user_id = @userId AND guild_id = @guildId
-  ORDER BY timestamp DESC
-  LIMIT 10
-`);
 
 async function getHistory(userId, guildId) {
   try {
-    return stmtHistory.all({ userId, guildId });
-  } catch (e) {
-    console.error('DB getHistory error:', e.message);
-    return [];
-  }
+    const d = await getDb();
+    const res = d.exec(
+      `SELECT type, reason, datetime(timestamp, 'unixepoch') as date FROM violations WHERE user_id=? AND guild_id=? ORDER BY timestamp DESC LIMIT 10`,
+      [userId, guildId]
+    );
+    if (!res[0]) return [];
+    return res[0].values.map(row => ({ type: row[0], reason: row[1], date: row[2] }));
+  } catch (e) { console.error('DB getHistory error:', e.message); return []; }
 }
 
-// ── Reset (admin) ─────────────────────────────────────────
 async function resetViolations(userId, guildId) {
   try {
-    db.prepare('DELETE FROM violations WHERE user_id = ? AND guild_id = ?')
-      .run(userId, guildId);
+    const d = await getDb();
+    d.run('DELETE FROM violations WHERE user_id=? AND guild_id=?', [userId, guildId]);
+    save();
     return true;
-  } catch (e) {
-    console.error('DB resetViolations error:', e.message);
-    return false;
-  }
+  } catch (e) { console.error('DB resetViolations error:', e.message); return false; }
 }
 
 module.exports = { logViolation, getViolationCount, addWarning, getHistory, resetViolations };
