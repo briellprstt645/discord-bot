@@ -10,19 +10,15 @@ const {
   REST, Routes, SlashCommandBuilder,
 } = require('discord.js');
 
-// ── Auto-mod engine
 const { checkSpam, checkPhishing, checkRaidPattern } = require('./src/detector');
 const { logViolation, getViolationCount }            = require('./src/database');
 
-// ── Commands
 const { cmdProfile, cmdAvatar, cmdUserInfo, cmdServerInfo, cmdPing, cmdSay, cmdHelp } = require('./src/commands/public');
 const { cmdKick, cmdBan, cmdUnban, cmdMute, cmdUnmute, cmdWarn, cmdWarnings, cmdClear, cmdSlowmode, cmdLock, cmdUnlock } = require('./src/commands/moderation');
 const { cmdWhitelist, cmdReset, cmdAnnounce } = require('./src/commands/owner');
 
-// ── Whitelist
 const { isWhitelisted } = require('./src/whitelist');
 
-// ── Config
 const PREFIX   = '-briell';
 const OWNER_ID = process.env.OWNER_ID || '';
 
@@ -40,11 +36,11 @@ const client = new Client({
 });
 
 client.once('ready', () => {
-  console.log(`✅ Briellprstt | Bot aktif sebagai ${client.user.tag}`);
-  console.log(`📡 Memantau ${client.guilds.cache.size} server(s)`);
-  console.log(`👑 Owner ID: ${OWNER_ID || '(belum diset di .env)'}`);
+  console.log(`[BOT] Briellprstt | Bot aktif sebagai ${client.user.tag}`);
+  console.log(`[BOT] Memantau ${client.guilds.cache.size} server(s)`);
+  console.log(`[BOT] Owner ID: ${OWNER_ID || '(belum diset di .env)'}`);
   client.user.setPresence({
-    activities: [{ name: '🛡️ -Briell help | Melindungi Server', type: 3 }],
+    activities: [{ name: '-Briell help | Melindungi Server', type: 3 }],
     status: 'online',
   });
 });
@@ -64,7 +60,6 @@ client.on('messageCreate', async (message) => {
     return;
   }
 
-  // Auto-Mod
   const member = message.member;
   if (member?.permissions?.has(PermissionFlagsBits.Administrator)) return;
 
@@ -85,7 +80,6 @@ async function handleCommand(message, raw, lower) {
   const isWhitelist = isWhitelisted(message.author.id);
   const canMod      = isOwner || isWhitelist;
 
-  // PUBLIC
   if (cmd === 'profile')    return cmdProfile(message, args);
   if (cmd === 'avatar')     return cmdAvatar(message, args);
   if (cmd === 'userinfo')   return cmdUserInfo(message, args);
@@ -94,7 +88,6 @@ async function handleCommand(message, raw, lower) {
   if (cmd === 'say')        return cmdSay(message, args);
   if (cmd === 'help')       return cmdHelp(message, args, isOwner, canMod);
 
-  // MODERASI
   const modCmds = ['kick','ban','unban','mute','unmute','warn','warnings','clear','slowmode','lock','unlock'];
   if (modCmds.includes(cmd)) {
     if (!canMod) {
@@ -102,7 +95,7 @@ async function handleCommand(message, raw, lower) {
         embeds: [
           new EmbedBuilder()
             .setColor(0xFF0000)
-            .setDescription('❌ Kamu tidak punya akses command moderasi!\nHanya **whitelist** dan **owner** yang bisa menggunakan ini.'),
+            .setDescription('Kamu tidak punya akses command moderasi!\nHanya **whitelist** dan **owner** yang bisa menggunakan ini.'),
         ],
       });
     }
@@ -119,7 +112,6 @@ async function handleCommand(message, raw, lower) {
     if (cmd === 'unlock')   return cmdUnlock(message);
   }
 
-  // OWNER ONLY
   const ownerCmds = ['whitelist','reset','announce'];
   if (ownerCmds.includes(cmd)) {
     if (!isOwner) {
@@ -127,7 +119,7 @@ async function handleCommand(message, raw, lower) {
         embeds: [
           new EmbedBuilder()
             .setColor(0xFF0000)
-            .setDescription('❌ Command ini **khusus owner bot** saja!'),
+            .setDescription('Command ini **khusus owner bot** saja!'),
         ],
       });
     }
@@ -136,13 +128,12 @@ async function handleCommand(message, raw, lower) {
     if (cmd === 'announce')  return cmdAnnounce(message, args);
   }
 
-  // TIDAK DIKENAL
   if (cmd !== '') {
     await message.reply({
       embeds: [
         new EmbedBuilder()
           .setColor(0xFF6B6B)
-          .setDescription('😅 **saya gak ngerti wiwok detok**\nKetik `-Briell help` untuk lihat daftar command!')
+          .setDescription('**saya gak ngerti wiwok detok**\nKetik `-Briell help` untuk lihat daftar command!')
           .setFooter({ text: 'Briellprstt | Bot' }),
       ],
     });
@@ -167,15 +158,15 @@ async function handleViolation(message, member, violation) {
       embeds: [
         new EmbedBuilder()
           .setColor(severity === 'critical' ? 0xFF0000 : 0xFF8C00)
-          .setTitle('⚠️ Peringatan dari Briellprstt | Bot')
+          .setTitle('Peringatan dari Briellprstt | Bot')
           .setDescription(`Kamu melanggar aturan di **${message.guild.name}**`)
           .addFields(
-            { name: '📋 Jenis',  value: type,        inline: true },
-            { name: '📊 Total',  value: `${count}x`, inline: true },
-            { name: '📝 Alasan', value: reason },
+            { name: 'Jenis',  value: type,        inline: true },
+            { name: 'Total',  value: `${count}x`, inline: true },
+            { name: 'Alasan', value: reason },
           )
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot • Auto Moderation' }),
+          .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
       ],
     });
   } catch {}
@@ -195,15 +186,15 @@ async function executeAction(message, member, count, severity, type, reason) {
   try {
     if (severity === 'critical' || count >= 5) {
       await member.ban({ reason: `[AutoMod] ${reason}`, deleteMessageSeconds: 86400 });
-      action = '🔨 **BANNED** (permanen)'; color = 0xFF0000;
+      action = '**BANNED** (permanen)'; color = 0xFF0000;
     } else if (count >= 3) {
       await member.kick(`[AutoMod] ${reason}`);
-      action = '👢 **KICKED**'; color = 0xFF4500;
+      action = '**KICKED**'; color = 0xFF4500;
     } else if (count >= 2) {
       await member.timeout(3_600_000, `[AutoMod] ${reason}`);
-      action = '⏳ **TIMEOUT** 1 jam'; color = 0xFF8C00;
+      action = '**TIMEOUT** 1 jam'; color = 0xFF8C00;
     } else {
-      action = '⚠️ **PERINGATAN** (pesan dihapus)'; color = 0xFFFF00;
+      action = '**PERINGATAN** (pesan dihapus)'; color = 0xFFFF00;
     }
   } catch (e) {
     console.error('AutoMod action error:', e.message);
@@ -214,15 +205,15 @@ async function executeAction(message, member, count, severity, type, reason) {
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('🛡️ Briellprstt | Bot — Laporan Auto-Mod')
+          .setTitle('Briellprstt | Bot — Laporan Auto-Mod')
           .setThumbnail(message.author.displayAvatarURL())
           .addFields(
-            { name: '👤 User',        value: `<@${message.author.id}> (${message.author.tag})`, inline: true },
-            { name: '🎯 Aksi',        value: action,                                             inline: true },
-            { name: '📋 Pelanggaran', value: type,                                               inline: false },
-            { name: '📝 Alasan',      value: reason,                                             inline: false },
-            { name: '💬 Channel',     value: `<#${message.channel.id}>`,                         inline: true },
-            { name: '📊 Total',       value: `${count}x`,                                        inline: true },
+            { name: 'User',        value: `<@${message.author.id}> (${message.author.tag})`, inline: true },
+            { name: 'Aksi',        value: action,                                             inline: true },
+            { name: 'Pelanggaran', value: type,                                               inline: false },
+            { name: 'Alasan',      value: reason,                                             inline: false },
+            { name: 'Channel',     value: `<#${message.channel.id}>`,                         inline: true },
+            { name: 'Total',       value: `${count}x`,                                        inline: true },
           )
           .setTimestamp()
           .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
@@ -253,7 +244,7 @@ client.on('guildMemberAdd', async (member) => {
         embeds: [
           new EmbedBuilder()
             .setColor(0xFF0000)
-            .setTitle('🚨 PERINGATAN RAID TERDETEKSI!')
+            .setTitle('PERINGATAN RAID TERDETEKSI!')
             .setDescription(`${joins.length} member join dalam 10 detik terakhir!`)
             .setTimestamp(),
         ],
@@ -272,12 +263,12 @@ client.on('interactionCreate', async (interaction) => {
       embeds: [
         new EmbedBuilder()
           .setColor(0x00FF88)
-          .setTitle('🛡️ Briellprstt | Bot — Status')
+          .setTitle('Briellprstt | Bot — Status')
           .addFields(
-            { name: '🟢 Status',  value: 'Online & Aktif',            inline: true },
-            { name: '📡 Server',  value: `${client.guilds.cache.size}`, inline: true },
-            { name: '⚡ Ping',   value: `${client.ws.ping}ms`,         inline: true },
-            { name: '🔍 Prefix', value: '`-Briell`',                   inline: true },
+            { name: 'Status',  value: 'Online & Aktif',             inline: true },
+            { name: 'Server',  value: `${client.guilds.cache.size}`, inline: true },
+            { name: 'Ping',    value: `${client.ws.ping}ms`,         inline: true },
+            { name: 'Prefix',  value: '`-Briell`',                   inline: true },
           )
           .setTimestamp(),
       ],
@@ -293,7 +284,7 @@ async function registerSlashCommands() {
   const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
   try {
     await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: commands });
-    console.log('✅ Slash commands terdaftar!');
+    console.log('[BOT] Slash commands terdaftar!');
   } catch (e) {
     console.error('Slash command error:', e.message);
   }
