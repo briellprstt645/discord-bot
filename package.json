@@ -11,14 +11,14 @@
     "node": ">=18.0.0"
   },
   "dependencies": {
-    "better-sqlite3": "^9.4.3",
+    "sql.js": "^1.10.3",
     "discord.js": "^14.14.1",
     "dotenv": "^16.4.5"
   },
   "devDependencies": {
     "nodemon": "^3.1.0"
   },
-  "keywords": ["discord", "bot", "moderation", "anti-spam", "anti-phishing"],
+  "keywords": ["discord", "bot", "moderation"],
   "author": "Guardian Bot",
   "license": "MIT"
 }
