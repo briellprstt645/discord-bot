@@ -10,8 +10,9 @@ const {
   REST, Routes, SlashCommandBuilder,
 } = require('discord.js');
 
-const { checkSpam, checkPhishing, checkRaidPattern } = require('./src/detector');
-const { logViolation, getViolationCount }            = require('./src/database');
+const { checkSpam, checkPhishing, checkRaidPattern, checkInviteLink } = require('./src/detector');
+const { logViolation, getViolationCount }                              = require('./src/database');
+const { sendViolationReport }                                          = require('./src/reporter');
 
 const { cmdProfile, cmdAvatar, cmdUserInfo, cmdServerInfo, cmdPing, cmdSay, cmdHelp } = require('./src/commands/public');
 const { cmdKick, cmdBan, cmdUnban, cmdMute, cmdUnmute, cmdWarn, cmdWarnings, cmdClear, cmdSlowmode, cmdLock, cmdUnlock } = require('./src/commands/moderation');
@@ -22,7 +23,6 @@ const { isWhitelisted } = require('./src/whitelist');
 const PREFIX   = '-briell';
 const OWNER_ID = process.env.OWNER_ID || '';
 
-// ═══════════════════════════════════════════════════════════
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -45,9 +45,6 @@ client.once('ready', () => {
   });
 });
 
-// ═══════════════════════════════════════════════════════════
-//  MESSAGE HANDLER
-// ═══════════════════════════════════════════════════════════
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
   if (!message.guild)     return;
@@ -63,13 +60,84 @@ client.on('messageCreate', async (message) => {
   const member = message.member;
   if (member?.permissions?.has(PermissionFlagsBits.Administrator)) return;
 
+  const inviteViolation = checkInviteLink(content);
+  if (inviteViolation) {
+    await handleInviteViolation(message, member, inviteViolation);
+    return;
+  }
+
   const violation = checkSpam(message) || checkPhishing(content) || checkRaidPattern(message);
   if (violation) await handleViolation(message, member, violation);
 });
 
-// ═══════════════════════════════════════════════════════════
-//  COMMAND ROUTER
-// ═══════════════════════════════════════════════════════════
+async function handleInviteViolation(message, member, violation) {
+  try { await message.delete(); } catch {}
+
+  await message.channel.send({
+    content: `<@${message.author.id}>`,
+    embeds: [
+      new EmbedBuilder()
+        .setColor(0xFF4500)
+        .setTitle('Link Tidak Resmi')
+        .setDescription('Link yang dikirim tidak resmi, Harap berhati-hati.')
+        .addFields(
+          { name: 'User',   value: `${message.author.tag} (${message.author.id})`, inline: true },
+          { name: 'Alasan', value: violation.reason,                                inline: false },
+        )
+        .setTimestamp()
+        .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+    ],
+  }).catch(() => {});
+
+  const userId  = member.user.id;
+  const guildId = message.guild.id;
+  await logViolation(userId, guildId, violation.type, violation.reason);
+  const count = await getViolationCount(userId, guildId);
+
+  const actionTaken = count >= 5 ? 'BAN' : count >= 3 ? 'KICK' : count >= 2 ? 'TIMEOUT 1 jam' : 'Peringatan + pesan dihapus';
+
+  await sendViolationReport({
+    user: message.author,
+    guild: message.guild,
+    channel: message.channel,
+    violation,
+    count,
+    actionTaken,
+  });
+
+  if (count >= 5) {
+    await member.ban({ reason: `[AutoMod] ${violation.reason}`, deleteMessageSeconds: 86400 }).catch(() => {});
+  } else if (count >= 3) {
+    await member.kick(`[AutoMod] ${violation.reason}`).catch(() => {});
+  } else if (count >= 2) {
+    await member.timeout(3_600_000, `[AutoMod] ${violation.reason}`).catch(() => {});
+  }
+
+  const logCh = message.guild.channels.cache.find(
+    c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
+  );
+  if (logCh) {
+    await logCh.send({
+      embeds: [
+        new EmbedBuilder()
+          .setColor(0xFF4500)
+          .setTitle('Briellprstt | Bot — Laporan Auto-Mod')
+          .setThumbnail(message.author.displayAvatarURL())
+          .addFields(
+            { name: 'User',        value: `<@${message.author.id}> (${message.author.tag})`, inline: true },
+            { name: 'Aksi',        value: actionTaken,                                        inline: true },
+            { name: 'Pelanggaran', value: violation.type,                                     inline: false },
+            { name: 'Alasan',      value: violation.reason,                                   inline: false },
+            { name: 'Channel',     value: `<#${message.channel.id}>`,                         inline: true },
+            { name: 'Total',       value: `${count}x`,                                        inline: true },
+          )
+          .setTimestamp()
+          .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
+      ],
+    }).catch(() => {});
+  }
+}
+
 async function handleCommand(message, raw, lower) {
   const body  = raw.slice(PREFIX.length).trim();
   const parts = body.split(/\s+/);
@@ -140,9 +208,6 @@ async function handleCommand(message, raw, lower) {
   }
 }
 
-// ═══════════════════════════════════════════════════════════
-//  AUTO-MOD HANDLER
-// ═══════════════════════════════════════════════════════════
 async function handleViolation(message, member, violation) {
   const { type, reason, severity } = violation;
   const userId  = member.user.id;
@@ -152,6 +217,12 @@ async function handleViolation(message, member, violation) {
   const count = await getViolationCount(userId, guildId);
 
   try { await message.delete(); } catch {}
+
+  const actionTaken = severity === 'critical' || count >= 5
+    ? 'BAN'
+    : count >= 3 ? 'KICK'
+    : count >= 2 ? 'TIMEOUT 1 jam'
+    : 'Peringatan + pesan dihapus';
 
   try {
     await member.user.send({
@@ -170,6 +241,15 @@ async function handleViolation(message, member, violation) {
       ],
     });
   } catch {}
+
+  await sendViolationReport({
+    user: message.author,
+    guild: message.guild,
+    channel: message.channel,
+    violation,
+    count,
+    actionTaken,
+  });
 
   await executeAction(message, member, count, severity, type, reason);
 }
@@ -197,7 +277,7 @@ async function executeAction(message, member, count, severity, type, reason) {
       action = '**PERINGATAN** (pesan dihapus)'; color = 0xFFFF00;
     }
   } catch (e) {
-    console.error('AutoMod action error:', e.message);
+    console.error('[AUTOMOD] Action error:', e.message);
   }
 
   if (logCh) {
@@ -222,9 +302,6 @@ async function executeAction(message, member, count, severity, type, reason) {
   }
 }
 
-// ═══════════════════════════════════════════════════════════
-//  ANTI-RAID JOIN MONITOR
-// ═══════════════════════════════════════════════════════════
 const recentJoins = new Map();
 client.on('guildMemberAdd', async (member) => {
   const guildId = member.guild.id;
@@ -253,9 +330,6 @@ client.on('guildMemberAdd', async (member) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════
-//  SLASH COMMAND
-// ═══════════════════════════════════════════════════════════
 client.on('interactionCreate', async (interaction) => {
   if (!interaction.isChatInputCommand()) return;
   if (interaction.commandName === 'status') {
@@ -286,7 +360,7 @@ async function registerSlashCommands() {
     await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: commands });
     console.log('[BOT] Slash commands terdaftar!');
   } catch (e) {
-    console.error('Slash command error:', e.message);
+    console.error('[BOT] Slash command error:', e.message);
   }
 }
 
