@@ -2,33 +2,63 @@
 //  detector.js — Anti-Spam, Anti-Phishing, Anti-Invite Engine
 // ─────────────────────────────────────────────
 
-const messageTracker = new Map();
-const repeatTracker  = new Map();
-const emojiTracker   = new Map();
+const messageTracker    = new Map();
+const repeatTracker     = new Map();
+const emojiTracker      = new Map();
+const phishingTracker   = new Map();
+const cryptoTracker     = new Map();
+
+const OFFICIAL_DISCORD_DOMAINS = [
+  'discord.com',
+  'discord.gg',
+  'discordapp.com',
+  'cdn.discordapp.com',
+  'media.discordapp.net',
+  'discord.new',
+  'discord.dev',
+  'discordstatus.com',
+  'dis.gd',
+];
+
+function extractUrls(content) {
+  return (content.match(/https?:\/\/[^\s<>"]+/gi) || []);
+}
+
+function isOfficialDiscordUrl(url) {
+  try {
+    const hostname = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+    return OFFICIAL_DISCORD_DOMAINS.some(
+      d => hostname === d || hostname.endsWith('.' + d)
+    );
+  } catch {
+    return false;
+  }
+}
 
 const PHISHING_PATTERNS = [
-  /discord[^.]*\.gift/i,
-  /discord[^.]*\.gg[^/]/i,
+  /(?:discord(?:app)?)[^.\s]*\.(?!com\b|gg\b|dev\b|new\b|net\b|media\b)[a-z]{2,}/i,
   /discordnitro\./i,
-  /free[_-]?nitro/i,
-  /steamcommunity[^.]*\./i,
-  /steam[^.]*community/i,
-  /bit\.ly\/[a-z0-9]+/i,
-  /tinyurl\.com/i,
-  /cutt\.ly/i,
-  /rb\.gy/i,
-  /is\.gd/i,
+  /discord[_-]nitro\./i,
+  /steamcommunity[^.]*\.(?!com\b)[a-z]{2,}/i,
+  /steam[^.\s]*community[^.\s]*\.(?!com\b)[a-z]{2,}/i,
+  /\bbit\.ly\/[a-zA-Z0-9]+/i,
+  /\btinyurl\.com\/[a-zA-Z0-9]+/i,
+  /\bcutt\.ly\/[a-zA-Z0-9]+/i,
+  /\brb\.gy\/[a-zA-Z0-9]+/i,
+  /\bis\.gd\/[a-zA-Z0-9]+/i,
+  /\bt\.co\/[a-zA-Z0-9]+/i,
+  /\bshrtco\.de\/[a-zA-Z0-9]+/i,
   /you\s+have\s+been\s+selected/i,
   /claim\s+your\s+(free\s+)?nitro/i,
   /click\s+here\s+to\s+claim/i,
   /free\s+robux/i,
   /free\s+gift\s+card/i,
   /congratulations.*won/i,
-  /grabify\.link/i,
-  /iplogger\.org/i,
-  /ipgrabber\./i,
-  /leakinfo\.com/i,
-  /blaze\.gg/i,
+  /\bgrabify\.link/i,
+  /\biplogger\.org/i,
+  /\bipgrabber\./i,
+  /\bleakinfo\.com/i,
+  /\bpsychz\.net/i,
   /login.*verify.*account/i,
   /verify.*your.*discord/i,
   /suspicious.*activity.*account/i,
@@ -42,29 +72,45 @@ const SUSPICIOUS_KEYWORDS = [
 ];
 
 const SPAM_CONFIG = {
-  MESSAGE_LIMIT:    5,
-  TIME_WINDOW:   5000,
-  REPEAT_LIMIT:     3,
-  MENTION_LIMIT:    5,
-  EMOJI_LIMIT:     10,
-  CAPS_THRESHOLD: 0.8,
-  CAPS_MIN_LEN:    20,
-  NEWLINE_LIMIT:   15,
-  CHAR_REPEAT:     10,
+  MESSAGE_LIMIT:     5,
+  TIME_WINDOW:    5000,
+  REPEAT_LIMIT:      3,
+  MENTION_LIMIT:     5,
+  EMOJI_LIMIT:      10,
+  CAPS_THRESHOLD:  0.8,
+  CAPS_MIN_LEN:     20,
+  NEWLINE_LIMIT:    15,
+  CHAR_REPEAT:      10,
+  PHISHING_WARN:     2,
+  CRYPTO_WARN:       2,
 };
 
-// Regex untuk mendeteksi invite Discord dan URL umum
+const CRYPTO_KEYWORDS = [
+  'trading', 'crypto', 'bitcoin', 'btc', 'ethereum', 'eth', 'binance',
+  'profit', 'investasi crypto', 'sinyal trading', 'pump', 'airdrop',
+  'usdt', 'nft drop', 'web3 reward', 'passive income crypto',
+];
+
 const INVITE_REGEX = /discord(?:\.gg|app\.com\/invite|\.com\/invite)\/[a-zA-Z0-9\-]+/i;
 const URL_REGEX    = /https?:\/\/[^\s]+/gi;
 
 function checkPhishing(content) {
   if (!content) return null;
 
+  const urls             = extractUrls(content);
+  const hasAnyUrl        = urls.length > 0;
+  const hasNonOfficial   = urls.some(url => !isOfficialDiscordUrl(url));
+
+  let contentToCheck = content;
+  if (hasAnyUrl && !hasNonOfficial) {
+    contentToCheck = content.replace(/https?:\/\/[^\s<>"]+/gi, '');
+  }
+
   for (const pattern of PHISHING_PATTERNS) {
-    if (pattern.test(content)) {
+    if (pattern.test(contentToCheck)) {
       return {
         type: 'Phishing / Link Berbahaya',
-        reason: `Terdeteksi pola phishing: ${pattern.toString().slice(1, 30)}...`,
+        reason: `Terdeteksi pola phishing: ${pattern.toString().slice(1, 40)}...`,
         severity: 'critical',
         isLink: true,
       };
@@ -83,11 +129,11 @@ function checkPhishing(content) {
     }
   }
 
-  const urlCount = (content.match(URL_REGEX) || []).length;
-  if (urlCount >= 3) {
+  const nonOfficialUrls = urls.filter(url => !isOfficialDiscordUrl(url));
+  if (nonOfficialUrls.length >= 3) {
     return {
       type: 'Spam Link',
-      reason: `Mengirim ${urlCount} link sekaligus`,
+      reason: `Mengirim ${nonOfficialUrls.length} link mencurigakan sekaligus`,
       severity: 'high',
       isLink: true,
     };
@@ -107,6 +153,54 @@ function checkInviteLink(content) {
     };
   }
   return null;
+}
+
+function checkCryptoImage(message) {
+  const attachments = message.attachments;
+  if (!attachments || attachments.size === 0) return null;
+
+  const hasImage = [...attachments.values()].some(a =>
+    a.contentType && a.contentType.startsWith('image/')
+  );
+  if (!hasImage) return null;
+
+  const content = (message.content || '').toLowerCase();
+  const hasCryptoKeyword = CRYPTO_KEYWORDS.some(kw => content.includes(kw));
+
+  if (hasCryptoKeyword) {
+    return {
+      type: 'Gambar Trading Crypto',
+      reason: 'Mengirim gambar disertai konten trading/crypto',
+      severity: 'high',
+      isLink: false,
+    };
+  }
+
+  return null;
+}
+
+function getPhishingCount(userId, guildId) {
+  const key = `${guildId}:${userId}`;
+  return phishingTracker.get(key) || 0;
+}
+
+function incrementPhishingCount(userId, guildId) {
+  const key   = `${guildId}:${userId}`;
+  const count = (phishingTracker.get(key) || 0) + 1;
+  phishingTracker.set(key, count);
+  return count;
+}
+
+function getCryptoCount(userId, guildId) {
+  const key = `${guildId}:${userId}`;
+  return cryptoTracker.get(key) || 0;
+}
+
+function incrementCryptoCount(userId, guildId) {
+  const key   = `${guildId}:${userId}`;
+  const count = (cryptoTracker.get(key) || 0) + 1;
+  cryptoTracker.set(key, count);
+  return count;
 }
 
 function checkSpam(message) {
@@ -240,4 +334,15 @@ setInterval(() => {
   }
 }, 30_000);
 
-module.exports = { checkSpam, checkPhishing, checkRaidPattern, checkInviteLink };
+module.exports = {
+  checkSpam,
+  checkPhishing,
+  checkRaidPattern,
+  checkInviteLink,
+  checkCryptoImage,
+  getPhishingCount,
+  incrementPhishingCount,
+  getCryptoCount,
+  incrementCryptoCount,
+  SPAM_CONFIG,
+};
