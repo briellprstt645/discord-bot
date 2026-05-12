@@ -35,30 +35,26 @@ function isOfficialDiscordUrl(url) {
   }
 }
 
+// Hanya mencocokkan domain yang BUKAN official dan mengandung kata "discord"
+// Tidak menyentuh URL yang sudah lolos isOfficialDiscordUrl()
 const PHISHING_PATTERNS = [
-  /(?:discord(?:app)?)[^.\s]*\.(?!com\b|gg\b|dev\b|new\b|net\b|media\b)[a-z]{2,}/i,
-  /discordnitro\./i,
-  /discord[_-]nitro\./i,
-  /steamcommunity[^.]*\.(?!com\b)[a-z]{2,}/i,
-  /steam[^.\s]*community[^.\s]*\.(?!com\b)[a-z]{2,}/i,
-  /\bbit\.ly\/[a-zA-Z0-9]+/i,
-  /\btinyurl\.com\/[a-zA-Z0-9]+/i,
-  /\bcutt\.ly\/[a-zA-Z0-9]+/i,
-  /\brb\.gy\/[a-zA-Z0-9]+/i,
-  /\bis\.gd\/[a-zA-Z0-9]+/i,
-  /\bt\.co\/[a-zA-Z0-9]+/i,
-  /\bshrtco\.de\/[a-zA-Z0-9]+/i,
+  // Domain palsu yang meniru discord tapi bukan official
+  /^https?:\/\/(?!(?:www\.)?(?:discord\.com|discord\.gg|discordapp\.com|cdn\.discordapp\.com|media\.discordapp\.net|discord\.new|discord\.dev|discordstatus\.com|dis\.gd)(?:\/|$))(?:[a-z0-9-]*discord[a-z0-9-]*\.[a-z]{2,}|[a-z0-9-]*discordnitro[a-z0-9-]*\.[a-z]{2,})/i,
+  // Domain palsu Steam
+  /^https?:\/\/(?!(?:www\.)?(?:store\.steampowered\.com|steamcommunity\.com|steampowered\.com)(?:\/|$))(?:[a-z0-9-]*steam[a-z0-9-]*community[a-z0-9-]*\.[a-z]{2,}|[a-z0-9-]*steamcommunity[a-z0-9-]*\.(?!com(?:\/|$))[a-z]{2,})/i,
+  // URL shortener umum yang sering dipakai phishing
+  /^https?:\/\/(?:bit\.ly|tinyurl\.com|cutt\.ly|rb\.gy|is\.gd|t\.co|shrtco\.de)\/[a-zA-Z0-9]+/i,
+  // IP logger / grabber
+  /^https?:\/\/(?:[a-z0-9-]*\.)?(?:grabify\.link|iplogger\.org|ipgrabber\.[a-z]{2,}|2no\.co|yip\.su|leakinfo\.com|psychz\.net)/i,
+];
+
+const PHISHING_TEXT_PATTERNS = [
   /you\s+have\s+been\s+selected/i,
   /claim\s+your\s+(free\s+)?nitro/i,
   /click\s+here\s+to\s+claim/i,
   /free\s+robux/i,
   /free\s+gift\s+card/i,
   /congratulations.*won/i,
-  /\bgrabify\.link/i,
-  /\biplogger\.org/i,
-  /\bipgrabber\./i,
-  /\bleakinfo\.com/i,
-  /\bpsychz\.net/i,
   /login.*verify.*account/i,
   /verify.*your.*discord/i,
   /suspicious.*activity.*account/i,
@@ -92,32 +88,51 @@ const CRYPTO_KEYWORDS = [
 ];
 
 const INVITE_REGEX = /discord(?:\.gg|app\.com\/invite|\.com\/invite)\/[a-zA-Z0-9\-]+/i;
-const URL_REGEX    = /https?:\/\/[^\s]+/gi;
+
+function isOfficialInviteUrl(rawUrl) {
+  try {
+    const url = rawUrl.startsWith('http') ? rawUrl : 'https://' + rawUrl;
+    return isOfficialDiscordUrl(url);
+  } catch {
+    return false;
+  }
+}
 
 function checkPhishing(content) {
   if (!content) return null;
 
-  const urls             = extractUrls(content);
-  const hasAnyUrl        = urls.length > 0;
-  const hasNonOfficial   = urls.some(url => !isOfficialDiscordUrl(url));
+  const urls           = extractUrls(content);
+  const nonOfficialUrls = urls.filter(url => !isOfficialDiscordUrl(url));
 
-  let contentToCheck = content;
-  if (hasAnyUrl && !hasNonOfficial) {
-    contentToCheck = content.replace(/https?:\/\/[^\s<>"]+/gi, '');
+  // Periksa setiap URL non-resmi terhadap pattern phishing berbasis URL
+  for (const url of nonOfficialUrls) {
+    for (const pattern of PHISHING_PATTERNS) {
+      if (pattern.test(url)) {
+        return {
+          type: 'Phishing / Link Berbahaya',
+          reason: `Terdeteksi link mencurigakan yang meniru layanan resmi: ${url.slice(0, 60)}`,
+          severity: 'critical',
+          isLink: true,
+        };
+      }
+    }
   }
 
-  for (const pattern of PHISHING_PATTERNS) {
-    if (pattern.test(contentToCheck)) {
+  // Periksa teks pesan (bukan URL) terhadap pattern teks phishing
+  const contentWithoutUrls = content.replace(/https?:\/\/[^\s<>"]+/gi, '');
+  for (const pattern of PHISHING_TEXT_PATTERNS) {
+    if (pattern.test(contentWithoutUrls)) {
       return {
-        type: 'Phishing / Link Berbahaya',
-        reason: `Terdeteksi pola phishing: ${pattern.toString().slice(1, 40)}...`,
-        severity: 'critical',
-        isLink: true,
+        type: 'Konten Mencurigakan',
+        reason: 'Teks pesan mengandung pola phishing',
+        severity: 'high',
+        isLink: false,
       };
     }
   }
 
-  const lower = content.toLowerCase();
+  // Periksa keyword mencurigakan pada teks tanpa URL
+  const lower = contentWithoutUrls.toLowerCase();
   for (const kw of SUSPICIOUS_KEYWORDS) {
     if (lower.includes(kw)) {
       return {
@@ -129,11 +144,11 @@ function checkPhishing(content) {
     }
   }
 
-  const nonOfficialUrls = urls.filter(url => !isOfficialDiscordUrl(url));
+  // Terlalu banyak URL non-resmi sekaligus
   if (nonOfficialUrls.length >= 3) {
     return {
       type: 'Spam Link',
-      reason: `Mengirim ${nonOfficialUrls.length} link mencurigakan sekaligus`,
+      reason: `Mengirim ${nonOfficialUrls.length} link non-resmi sekaligus`,
       severity: 'high',
       isLink: true,
     };
@@ -144,15 +159,22 @@ function checkPhishing(content) {
 
 function checkInviteLink(content) {
   if (!content) return null;
-  if (INVITE_REGEX.test(content)) {
-    return {
-      type: 'Invite Server Tidak Resmi',
-      reason: 'Mengirim link invite Discord yang tidak diizinkan',
-      severity: 'high',
-      isLink: true,
-    };
-  }
-  return null;
+
+  const matches = content.match(
+    /(?:https?:\/\/)?discord(?:\.gg|app\.com\/invite|\.com\/invite)\/[a-zA-Z0-9\-]+/gi
+  );
+  if (!matches) return null;
+
+  // Loloskan semua invite yang berasal dari domain resmi Discord
+  const nonOfficialInvites = matches.filter(m => !isOfficialInviteUrl(m));
+  if (nonOfficialInvites.length === 0) return null;
+
+  return {
+    type: 'Invite Server Tidak Resmi',
+    reason: 'Mengirim link invite Discord yang tidak diizinkan',
+    severity: 'high',
+    isLink: true,
+  };
 }
 
 function checkCryptoImage(message) {
