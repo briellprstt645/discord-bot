@@ -12,7 +12,7 @@ const {
 
 const {
   checkSpam, checkPhishing, checkRaidPattern, checkInviteLink,
-  checkCryptoImage, checkPromotion,
+  checkCryptoImage, checkCryptoImageVision, checkPromotion,
   getPhishingCount, incrementPhishingCount,
   getCryptoCount,   incrementCryptoCount,
   getPromoCount,    incrementPromoCount,
@@ -45,6 +45,7 @@ client.once('ready', () => {
   console.log(`[BOT] Briellprstt | Bot aktif sebagai ${client.user.tag}`);
   console.log(`[BOT] Memantau ${client.guilds.cache.size} server(s)`);
   console.log(`[BOT] Owner ID: ${OWNER_ID || '(belum diset di .env)'}`);
+  console.log(`[BOT] Vision Phishing Detection: ${process.env.ANTHROPIC_API_KEY ? 'AKTIF' : 'NONAKTIF (set ANTHROPIC_API_KEY)'}`);
   client.user.setPresence({
     activities: [{ name: '-Briell help | Melindungi Server', type: 3 }],
     status: 'online',
@@ -69,10 +70,20 @@ client.on('messageCreate', async (message) => {
   const member = message.member;
   if (member?.permissions?.has(PermissionFlagsBits.Administrator)) return;
 
-  const cryptoViolation = checkCryptoImage(message);
-  if (cryptoViolation) {
-    await handleCryptoViolation(message, member, cryptoViolation);
+  // ── Vision-based image phishing check (async, prioritas utama) ──
+  const visionViolation = await checkCryptoImageVision(message);
+  if (visionViolation) {
+    await handleCryptoViolation(message, member, visionViolation);
     return;
+  }
+
+  // ── Fallback: sync keyword crypto check (jika API key tidak ada) ──
+  if (!process.env.ANTHROPIC_API_KEY) {
+    const cryptoViolation = checkCryptoImage(message);
+    if (cryptoViolation) {
+      await handleCryptoViolation(message, member, cryptoViolation);
+      return;
+    }
   }
 
   const phishingViolation = checkPhishing(content) || checkInviteLink(content);
@@ -282,12 +293,13 @@ async function handlePhishingViolation(message, member, violation) {
 }
 
 // ═══════════════════════════════════════════════════════════
-//  HANDLER GAMBAR TRADING CRYPTO
+//  HANDLER GAMBAR PHISHING / CRYPTO / SCAM
 //  Pelanggaran ke-1 : hapus gambar + notif channel + DM peringatan
 //  Pelanggaran ke-2+: langsung KICK
+//  Jika severity critical (vision confidence high): langsung BAN
 // ═══════════════════════════════════════════════════════════
 async function handleCryptoViolation(message, member, violation) {
-  const { type, reason } = violation;
+  const { type, reason, severity, detectionMethod, visionCategory } = violation;
   const userId  = member.user.id;
   const guildId = message.guild.id;
 
@@ -304,19 +316,33 @@ async function handleCryptoViolation(message, member, violation) {
   let action = '';
   let color  = 0xFF8C00;
 
+  const isCritical = severity === 'critical';
+
   try {
-    if (cryptoCount >= 2) {
-      await member.kick(`[AutoMod] ${reason}`);
-      action = 'KICKED (spam gambar crypto berulang)';
-      color  = 0xFF4500;
+    if (isCritical || cryptoCount >= 2) {
+      const actionLabel = isCritical ? 'BANNED (gambar phishing berbahaya)' : 'KICKED (spam gambar crypto berulang)';
+
+      if (isCritical) {
+        await member.ban({ reason: `[AutoMod] ${reason}`, deleteMessageSeconds: 86400 });
+        action = actionLabel;
+        color  = 0xFF0000;
+      } else {
+        await member.kick(`[AutoMod] ${reason}`);
+        action = actionLabel;
+        color  = 0xFF4500;
+      }
 
       try {
         await member.user.send({
           embeds: [
             new EmbedBuilder()
-              .setColor(0xFF4500)
-              .setTitle('Kamu telah di-kick dari server')
-              .setDescription(`Kamu di-kick dari **${message.guild.name}** karena mengirim gambar trading crypto secara berulang.`)
+              .setColor(isCritical ? 0xFF0000 : 0xFF4500)
+              .setTitle(`Kamu telah di-${isCritical ? 'ban' : 'kick'} dari server`)
+              .setDescription(
+                isCritical
+                  ? `Kamu di-ban dari **${message.guild.name}** karena mengirim gambar phishing/scam yang berbahaya.`
+                  : `Kamu di-kick dari **${message.guild.name}** karena berulang kali mengirim gambar scam/crypto.`
+              )
               .addFields({ name: 'Alasan', value: reason })
               .setTimestamp()
               .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
@@ -328,14 +354,24 @@ async function handleCryptoViolation(message, member, violation) {
       action = 'Peringatan (gambar dihapus)';
       color  = 0xFF8C00;
 
+      const detectionNote = detectionMethod === 'vision'
+        ? '\nGambar dianalisis dan terdeteksi mengandung konten scam/phishing.'
+        : '';
+
       try {
         await message.channel.send({
           content: `<@${userId}>`,
           embeds: [
             new EmbedBuilder()
               .setColor(0xFF8C00)
-              .setTitle('Gambar Trading Crypto Dilarang')
-              .setDescription('Gambar trading crypto dilarang di server ini. Gambar kamu telah dihapus.\nPelanggaran berikutnya akan dikenai **kick**.')
+              .setTitle('Gambar Mencurigakan Dilarang')
+              .setDescription(
+                `Gambar yang kamu kirim dihapus karena terdeteksi sebagai **${type}**.${detectionNote}\nPelanggaran berikutnya akan dikenai **kick** atau **ban**.`
+              )
+              .addFields(
+                { name: 'User',   value: `${message.author.tag} (${userId})`, inline: true },
+                { name: 'Alasan', value: reason,                               inline: false },
+              )
               .setTimestamp()
               .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
           ],
@@ -347,11 +383,11 @@ async function handleCryptoViolation(message, member, violation) {
           embeds: [
             new EmbedBuilder()
               .setColor(0xFF8C00)
-              .setTitle('Peringatan — Gambar Trading Crypto Dilarang')
-              .setDescription(`Gambar yang kamu kirim di **${message.guild.name}** telah dihapus karena mengandung konten trading atau crypto.`)
+              .setTitle('Peringatan — Gambar Mencurigakan / Scam Dilarang')
+              .setDescription(`Gambar yang kamu kirim di **${message.guild.name}** telah dihapus karena mengandung konten **${type}**.`)
               .addFields(
                 { name: 'Alasan',     value: reason },
-                { name: 'Peringatan', value: 'Jika kamu mengulangi ini, kamu akan **di-kick** dari server.' },
+                { name: 'Peringatan', value: 'Jika kamu mengulangi ini, kamu akan **di-kick** atau **di-ban** dari server.' },
               )
               .setTimestamp()
               .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
@@ -360,7 +396,7 @@ async function handleCryptoViolation(message, member, violation) {
       } catch {}
     }
   } catch (e) {
-    console.error('[AUTOMOD] Crypto action error:', e.message);
+    console.error('[AUTOMOD] Crypto/Vision action error:', e.message);
   }
 
   await sendViolationReport({
@@ -373,20 +409,27 @@ async function handleCryptoViolation(message, member, violation) {
   });
 
   if (logCh) {
+    const fields = [
+      { name: 'User',        value: `<@${userId}> (${message.author.tag})`, inline: true },
+      { name: 'Aksi',        value: action,                                  inline: true },
+      { name: 'Pelanggaran', value: type,                                    inline: false },
+      { name: 'Alasan',      value: reason,                                  inline: false },
+      { name: 'Channel',     value: `<#${message.channel.id}>`,              inline: true },
+      { name: 'Deteksi ke',  value: `${cryptoCount}x`,                       inline: true },
+      { name: 'Metode',      value: detectionMethod === 'vision' ? 'Vision AI' : 'Keyword', inline: true },
+    ];
+
+    if (visionCategory) {
+      fields.push({ name: 'Kategori', value: visionCategory, inline: true });
+    }
+
     await logCh.send({
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('Briellprstt | Bot — Laporan Gambar Crypto')
+          .setTitle('Briellprstt | Bot — Laporan Gambar Phishing/Scam')
           .setThumbnail(message.author.displayAvatarURL())
-          .addFields(
-            { name: 'User',        value: `<@${userId}> (${message.author.tag})`, inline: true },
-            { name: 'Aksi',        value: action,                                  inline: true },
-            { name: 'Pelanggaran', value: type,                                    inline: false },
-            { name: 'Alasan',      value: reason,                                  inline: false },
-            { name: 'Channel',     value: `<#${message.channel.id}>`,              inline: true },
-            { name: 'Crypto ke',   value: `${cryptoCount}x`,                       inline: true },
-          )
+          .addFields(...fields)
           .setTimestamp()
           .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
       ],
@@ -670,10 +713,11 @@ client.on('interactionCreate', async (interaction) => {
           .setColor(0x00FF88)
           .setTitle('Briellprstt | Bot — Status')
           .addFields(
-            { name: 'Status', value: 'Online & Aktif',             inline: true },
-            { name: 'Server', value: `${client.guilds.cache.size}`, inline: true },
-            { name: 'Ping',   value: `${client.ws.ping}ms`,         inline: true },
-            { name: 'Prefix', value: '`-Briell`',                   inline: true },
+            { name: 'Status',          value: 'Online & Aktif',                                              inline: true },
+            { name: 'Server',          value: `${client.guilds.cache.size}`,                                  inline: true },
+            { name: 'Ping',            value: `${client.ws.ping}ms`,                                          inline: true },
+            { name: 'Prefix',          value: '`-Briell`',                                                    inline: true },
+            { name: 'Vision AI',       value: process.env.ANTHROPIC_API_KEY ? 'Aktif ✅' : 'Nonaktif ❌',    inline: true },
           )
           .setTimestamp(),
       ],
