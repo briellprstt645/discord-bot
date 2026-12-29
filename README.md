@@ -144,4 +144,4 @@ npm run dev
 - Token bot bersifat **rahasia** — jangan pernah commit file `.env`
 - Database `.db` sudah di-ignore oleh `.gitignore`
 
---NOTE SKRIPT DI BUAT OLEH BRIELLPRSTT join discord jika ingin mencoba bot ( https://discord.gg/n2FyrVNPuW ).--
+--NOTE SKRIPT DI BUAT OLEH BRIELLPRSTT JANGAN MEMPERJUAL BELIKAN NYA.--
