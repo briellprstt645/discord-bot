@@ -1,11 +1,12 @@
 {
-  "name": "briellprstt-bot",
-  "version": "1.0.0",
-  "description": "Briellprstt | Bot — Bot moderasi otomatis Discord",
+  "name": "discord-bot",
+  "version": "2.0.0",
+  "description": "Discord-bot: moderasi, informasi anggota, dan chat AI opsional",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "dev": "nodemon index.js"
+    "dev": "nodemon index.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -18,7 +19,7 @@
   "devDependencies": {
     "nodemon": "^3.1.0"
   },
-  "keywords": ["discord", "bot", "moderation"],
-  "author": "Guardian Bot",
-  "license": "MIT"
+  "keywords": ["discord", "bot", "moderation", "discord.js"],
+  "author": "Briellprstt",
+  "license": "UNLICENSED"
 }
