@@ -1,14 +1,11 @@
-// ═══════════════════════════════════════════════════════════
-//  Briellprstt | Bot — Main Entry Point
-//  Prefix: -Briell (case-insensitive)
-// ═══════════════════════════════════════════════════════════
 require('dotenv').config();
 
 const {
   Client, GatewayIntentBits, Partials,
   EmbedBuilder, PermissionFlagsBits,
-  REST, Routes, SlashCommandBuilder,
+  REST, Routes,
 } = require('discord.js');
+const { config, validateConfig } = require('./config');
 
 const {
   checkSpam, checkPhishing, checkRaidPattern, checkInviteLink,
@@ -23,11 +20,13 @@ const { sendViolationReport }             = require('./src/reporter');
 const { cmdProfile, cmdAvatar, cmdUserInfo, cmdServerInfo, cmdPing, cmdSay, cmdHelp } = require('./src/commands/public');
 const { cmdKick, cmdBan, cmdUnban, cmdMute, cmdUnmute, cmdWarn, cmdWarnings, cmdClear, cmdSlowmode, cmdLock, cmdUnlock } = require('./src/commands/moderation');
 const { cmdWhitelist, cmdReset, cmdAnnounce } = require('./src/commands/owner');
-
 const { isWhitelisted } = require('./src/whitelist');
+const { chatSessions, commands, handleSlashCommand } = require('./src/commands/slash');
+const { replyToMessage } = require('./src/ai-chat');
 
-const PREFIX   = '-briell';
-const OWNER_ID = process.env.OWNER_ID || '';
+const PREFIX = config.prefix.toLowerCase();
+const LEGACY_PREFIX = '-briell';
+const OWNER_ID = config.ownerId;
 
 const client = new Client({
   intents: [
@@ -42,71 +41,94 @@ const client = new Client({
 });
 
 client.once('ready', () => {
-  console.log(`[BOT] Briellprstt | Bot aktif sebagai ${client.user.tag}`);
-  console.log(`[BOT] Memantau ${client.guilds.cache.size} server(s)`);
-  console.log(`[BOT] Owner ID: ${OWNER_ID || '(belum diset di .env)'}`);
-  console.log(`[BOT] Vision Phishing Detection: ${process.env.ANTHROPIC_API_KEY ? 'AKTIF' : 'NONAKTIF (set ANTHROPIC_API_KEY)'}`);
+  console.log(`[${config.name}] Online sebagai ${client.user.tag} di ${client.guilds.cache.size} server.`);
   client.user.setPresence({
-    activities: [{ name: '-Briell help | Melindungi Server', type: 3 }],
+    activities: [{ name: '/discord-bot status', type: 3 }],
     status: 'online',
   });
 });
 
-// ═══════════════════════════════════════════════════════════
-//  MESSAGE HANDLER
-// ═══════════════════════════════════════════════════════════
+function getModLogChannel(guild) {
+  if (config.server.logChannelId) {
+    const channel = guild.channels.cache.get(config.server.logChannelId);
+    if (channel?.isTextBased() && typeof channel.send === 'function') return channel;
+    console.warn(`[${config.name}] LOG_CHANNEL_ID bukan channel teks di server ${guild.id}.`);
+    return null;
+  }
+
+  return guild.channels.cache.find(
+    channel => ['mod-log', 'modlog', 'logs'].includes(channel.name)
+  ) || null;
+}
+
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
-  if (!message.guild)     return;
+  if (!message.guild) return;
+  if (config.server.guildId && message.guild.id !== config.server.guildId) return;
 
   const content = message.content;
   const lower   = content.toLowerCase().trim();
+  const matchedPrefix = [PREFIX, LEGACY_PREFIX]
+    .find(prefix => lower === prefix || lower.startsWith(`${prefix} `));
 
-  if (lower.startsWith(PREFIX)) {
-    await handleCommand(message, content, lower);
+  if (matchedPrefix) {
+    await handleCommand(message, content, matchedPrefix);
     return;
   }
 
   const member = message.member;
-  if (member?.permissions?.has(PermissionFlagsBits.Administrator)) return;
+  const protectedMember = !member
+    || member.permissions.has(PermissionFlagsBits.Administrator)
+    || message.author.id === OWNER_ID;
 
-  // ── Vision-based image phishing check (async, prioritas utama) ──
-  const visionViolation = await checkCryptoImageVision(message);
-  if (visionViolation) {
-    await handleCryptoViolation(message, member, visionViolation);
-    return;
-  }
+  if (!protectedMember) {
+    const visionViolation = await checkCryptoImageVision(message);
+    if (visionViolation) {
+      await handleCryptoViolation(message, member, visionViolation);
+      return;
+    }
 
-  // ── Fallback: sync keyword crypto check (jika API key tidak ada) ──
-  if (!process.env.ANTHROPIC_API_KEY) {
-    const cryptoViolation = checkCryptoImage(message);
-    if (cryptoViolation) {
-      await handleCryptoViolation(message, member, cryptoViolation);
+    if (!process.env.ANTHROPIC_API_KEY) {
+      const cryptoViolation = checkCryptoImage(message);
+      if (cryptoViolation) {
+        await handleCryptoViolation(message, member, cryptoViolation);
+        return;
+      }
+    }
+
+    const phishingViolation = checkPhishing(content) || checkInviteLink(content);
+    if (phishingViolation) {
+      await handlePhishingViolation(message, member, phishingViolation);
+      return;
+    }
+
+    const promoViolation = checkPromotion(message);
+    if (promoViolation) {
+      await handlePromoViolation(message, member, promoViolation);
+      return;
+    }
+
+    const violation = checkSpam(message) || checkRaidPattern(message);
+    if (violation) {
+      await handleViolation(message, member, violation);
       return;
     }
   }
 
-  const phishingViolation = checkPhishing(content) || checkInviteLink(content);
-  if (phishingViolation) {
-    await handlePhishingViolation(message, member, phishingViolation);
-    return;
+  if (config.server.aiChannelId && message.channel.id !== config.server.aiChannelId) return;
+  try {
+    await replyToMessage(message, chatSessions, config);
+  } catch (error) {
+    console.error(`[${config.name}] Chat AI gagal:`, error.message);
+    await message.reply({
+      content: 'Chat AI sedang tidak dapat menjawab. Coba lagi beberapa saat.',
+      allowedMentions: { parse: [], repliedUser: false },
+    });
   }
-
-  const promoViolation = checkPromotion(message);
-  if (promoViolation) {
-    await handlePromoViolation(message, member, promoViolation);
-    return;
-  }
-
-  const violation = checkSpam(message) || checkRaidPattern(message);
-  if (violation) await handleViolation(message, member, violation);
 });
 
-// ═══════════════════════════════════════════════════════════
-//  COMMAND ROUTER
-// ═══════════════════════════════════════════════════════════
-async function handleCommand(message, raw, lower) {
-  const body  = raw.slice(PREFIX.length).trim();
+async function handleCommand(message, raw, prefix) {
+  const body  = raw.slice(prefix.length).trim();
   const parts = body.split(/\s+/);
   const cmd   = (parts[0] || '').toLowerCase();
   const args  = parts.slice(1);
@@ -121,7 +143,7 @@ async function handleCommand(message, raw, lower) {
   if (cmd === 'serverinfo') return cmdServerInfo(message);
   if (cmd === 'ping')       return cmdPing(message);
   if (cmd === 'say')        return cmdSay(message, args);
-  if (cmd === 'help')       return cmdHelp(message, args, isOwner, canMod);
+  if (cmd === 'help')       return cmdHelp(message, args, isOwner, canMod, prefix);
 
   const modCmds = ['kick','ban','unban','mute','unmute','warn','warnings','clear','slowmode','lock','unlock'];
   if (modCmds.includes(cmd)) {
@@ -168,8 +190,8 @@ async function handleCommand(message, raw, lower) {
       embeds: [
         new EmbedBuilder()
           .setColor(0xFF6B6B)
-          .setDescription('**saya gak ngerti wiwok detok**\nKetik `-Briell help` untuk lihat daftar command!')
-          .setFooter({ text: 'Briellprstt | Bot' }),
+          .setDescription(`Perintah tidak dikenali.\nKetik \`${prefix} help\` untuk melihat daftar perintah.`)
+          .setFooter({ text: 'Discord-bot' }),
       ],
     });
   }
@@ -191,9 +213,7 @@ async function handlePhishingViolation(message, member, violation) {
   const count      = await getViolationCount(userId, guildId);
   const phishCount = incrementPhishingCount(userId, guildId);
 
-  const logCh = message.guild.channels.cache.find(
-    c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
-  );
+  const logCh = getModLogChannel(message.guild);
 
   let action = '';
   let color  = 0xFF8C00;
@@ -213,7 +233,7 @@ async function handlePhishingViolation(message, member, violation) {
               .setDescription(`Kamu di-ban dari **${message.guild.name}** karena mengirim link phishing atau invite tidak resmi secara berulang.`)
               .addFields({ name: 'Alasan', value: reason })
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -235,7 +255,7 @@ async function handlePhishingViolation(message, member, violation) {
                 { name: 'Alasan', value: reason,                               inline: false },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -252,7 +272,7 @@ async function handlePhishingViolation(message, member, violation) {
                 { name: 'Peringatan', value: 'Jika kamu mengulangi ini, kamu akan langsung **di-ban** dari server.' },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -275,7 +295,7 @@ async function handlePhishingViolation(message, member, violation) {
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('Briellprstt | Bot — Laporan Phishing / Invite')
+          .setTitle('Discord-bot — Laporan Phishing / Invite')
           .setThumbnail(message.author.displayAvatarURL())
           .addFields(
             { name: 'User',        value: `<@${userId}> (${message.author.tag})`, inline: true },
@@ -286,7 +306,7 @@ async function handlePhishingViolation(message, member, violation) {
             { name: 'Phishing ke', value: `${phishCount}x`,                        inline: true },
           )
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
+          .setFooter({ text: 'Discord-bot Auto-Mod' }),
       ],
     }).catch(() => {});
   }
@@ -309,9 +329,7 @@ async function handleCryptoViolation(message, member, violation) {
   const count       = await getViolationCount(userId, guildId);
   const cryptoCount = incrementCryptoCount(userId, guildId);
 
-  const logCh = message.guild.channels.cache.find(
-    c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
-  );
+  const logCh = getModLogChannel(message.guild);
 
   let action = '';
   let color  = 0xFF8C00;
@@ -345,7 +363,7 @@ async function handleCryptoViolation(message, member, violation) {
               )
               .addFields({ name: 'Alasan', value: reason })
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -373,7 +391,7 @@ async function handleCryptoViolation(message, member, violation) {
                 { name: 'Alasan', value: reason,                               inline: false },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -390,7 +408,7 @@ async function handleCryptoViolation(message, member, violation) {
                 { name: 'Peringatan', value: 'Jika kamu mengulangi ini, kamu akan **di-kick** atau **di-ban** dari server.' },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -427,11 +445,11 @@ async function handleCryptoViolation(message, member, violation) {
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('Briellprstt | Bot — Laporan Gambar Phishing/Scam')
+          .setTitle('Discord-bot — Laporan Gambar Phishing/Scam')
           .setThumbnail(message.author.displayAvatarURL())
           .addFields(...fields)
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
+          .setFooter({ text: 'Discord-bot Auto-Mod' }),
       ],
     }).catch(() => {});
   }
@@ -454,9 +472,7 @@ async function handlePromoViolation(message, member, violation) {
   const count      = await getViolationCount(userId, guildId);
   const promoCount = incrementPromoCount(userId, guildId);
 
-  const logCh = message.guild.channels.cache.find(
-    c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
-  );
+  const logCh = getModLogChannel(message.guild);
 
   let action = '';
   let color  = 0xFF8C00;
@@ -476,7 +492,7 @@ async function handlePromoViolation(message, member, violation) {
               .setDescription(`Kamu di-kick dari **${message.guild.name}** karena berulang kali mengirim promosi server lain.`)
               .addFields({ name: 'Alasan', value: reason })
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -498,7 +514,7 @@ async function handlePromoViolation(message, member, violation) {
                 { name: 'Peringatan', value: 'Jika kamu mengulangi ini lagi, kamu akan **di-kick** dari server.' },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -516,7 +532,7 @@ async function handlePromoViolation(message, member, violation) {
               .setTitle('Promosi Server Tidak Diizinkan')
               .setDescription('Pesan kamu dihapus karena terdeteksi sebagai promosi server Discord lain.\nPromosi tidak diperbolehkan di server ini.')
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -533,7 +549,7 @@ async function handlePromoViolation(message, member, violation) {
                 { name: 'Peringatan', value: 'Ulangi sekali lagi dan kamu akan di-timeout. Ulangi lagi dan kamu akan di-kick.' },
               )
               .setTimestamp()
-              .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+              .setFooter({ text: 'Discord-bot — Auto Moderation' }),
           ],
         });
       } catch {}
@@ -556,7 +572,7 @@ async function handlePromoViolation(message, member, violation) {
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('Briellprstt | Bot — Laporan Promosi')
+          .setTitle('Discord-bot — Laporan Promosi')
           .setThumbnail(message.author.displayAvatarURL())
           .addFields(
             { name: 'User',        value: `<@${userId}> (${message.author.tag})`, inline: true },
@@ -567,7 +583,7 @@ async function handlePromoViolation(message, member, violation) {
             { name: 'Promo ke',    value: `${promoCount}x`,                        inline: true },
           )
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
+          .setFooter({ text: 'Discord-bot Auto-Mod' }),
       ],
     }).catch(() => {});
   }
@@ -597,7 +613,7 @@ async function handleViolation(message, member, violation) {
       embeds: [
         new EmbedBuilder()
           .setColor(severity === 'critical' ? 0xFF0000 : 0xFF8C00)
-          .setTitle('Peringatan dari Briellprstt | Bot')
+          .setTitle('Peringatan dari Discord-bot')
           .setDescription(`Kamu melanggar aturan di **${message.guild.name}**`)
           .addFields(
             { name: 'Jenis',  value: type,        inline: true },
@@ -605,7 +621,7 @@ async function handleViolation(message, member, violation) {
             { name: 'Alasan', value: reason },
           )
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot — Auto Moderation' }),
+          .setFooter({ text: 'Discord-bot — Auto Moderation' }),
       ],
     });
   } catch {}
@@ -624,9 +640,7 @@ async function handleViolation(message, member, violation) {
 
 async function executeAction(message, member, count, severity, type, reason) {
   const guild = message.guild;
-  const logCh = guild.channels.cache.find(
-    c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
-  );
+  const logCh = getModLogChannel(guild);
 
   let action = '';
   let color  = 0xFFFF00;
@@ -653,7 +667,7 @@ async function executeAction(message, member, count, severity, type, reason) {
       embeds: [
         new EmbedBuilder()
           .setColor(color)
-          .setTitle('Briellprstt | Bot — Laporan Auto-Mod')
+          .setTitle('Discord-bot — Laporan Auto-Mod')
           .setThumbnail(message.author.displayAvatarURL())
           .addFields(
             { name: 'User',        value: `<@${message.author.id}> (${message.author.tag})`, inline: true },
@@ -664,7 +678,7 @@ async function executeAction(message, member, count, severity, type, reason) {
             { name: 'Total',       value: `${count}x`,                                        inline: true },
           )
           .setTimestamp()
-          .setFooter({ text: 'Briellprstt | Bot Auto-Mod' }),
+          .setFooter({ text: 'Discord-bot Auto-Mod' }),
       ],
     }).catch(() => {});
   }
@@ -675,6 +689,23 @@ async function executeAction(message, member, count, severity, type, reason) {
 // ═══════════════════════════════════════════════════════════
 const recentJoins = new Map();
 client.on('guildMemberAdd', async (member) => {
+  if (config.server.guildId && member.guild.id !== config.server.guildId) return;
+  if (config.server.welcomeChannelId) {
+    const welcomeChannel = member.guild.channels.cache.get(config.server.welcomeChannelId);
+    if (welcomeChannel?.isTextBased() && typeof welcomeChannel.send === 'function') {
+      const content = config.welcomeMessage
+        .replaceAll('{user}', `<@${member.id}>`)
+        .replaceAll('{username}', member.user.username)
+        .replaceAll('{server}', member.guild.name);
+      await welcomeChannel.send({
+        content,
+        allowedMentions: { users: [member.id] },
+      });
+    } else {
+      console.warn(`[${config.name}] WELCOME_CHANNEL_ID bukan channel teks di server ${member.guild.id}.`);
+    }
+  }
+
   const guildId = member.guild.id;
   const now     = Date.now();
   if (!recentJoins.has(guildId)) recentJoins.set(guildId, []);
@@ -683,9 +714,7 @@ client.on('guildMemberAdd', async (member) => {
   recentJoins.set(guildId, joins);
 
   if (joins.length >= 5) {
-    const logCh = member.guild.channels.cache.find(
-      c => c.name === 'mod-log' || c.name === 'modlog' || c.name === 'logs'
-    );
+    const logCh = getModLogChannel(member.guild);
     if (logCh) {
       await logCh.send({
         content: '@here',
@@ -701,43 +730,62 @@ client.on('guildMemberAdd', async (member) => {
   }
 });
 
-// ═══════════════════════════════════════════════════════════
-//  SLASH COMMAND
-// ═══════════════════════════════════════════════════════════
+client.on('guildMemberRemove', async (member) => {
+  if (config.server.guildId && member.guild.id !== config.server.guildId) return;
+  if (!config.server.leaveChannelId) return;
+
+  const leaveChannel = member.guild.channels.cache.get(config.server.leaveChannelId);
+  if (!leaveChannel?.isTextBased() || typeof leaveChannel.send !== 'function') {
+    console.warn(`[${config.name}] LEAVE_CHANNEL_ID bukan channel teks di server ${member.guild.id}.`);
+    return;
+  }
+
+  const content = config.leaveMessage
+    .replaceAll('{user}', member.user.toString())
+    .replaceAll('{username}', member.user.username)
+    .replaceAll('{server}', member.guild.name);
+  await leaveChannel.send({ content, allowedMentions: { parse: [] } });
+});
+
 client.on('interactionCreate', async (interaction) => {
-  if (!interaction.isChatInputCommand()) return;
-  if (interaction.commandName === 'status') {
-    await interaction.reply({
-      embeds: [
-        new EmbedBuilder()
-          .setColor(0x00FF88)
-          .setTitle('Briellprstt | Bot — Status')
-          .addFields(
-            { name: 'Status',          value: 'Online & Aktif',                                              inline: true },
-            { name: 'Server',          value: `${client.guilds.cache.size}`,                                  inline: true },
-            { name: 'Ping',            value: `${client.ws.ping}ms`,                                          inline: true },
-            { name: 'Prefix',          value: '`-Briell`',                                                    inline: true },
-            { name: 'Vision AI',       value: process.env.ANTHROPIC_API_KEY ? 'Aktif ✅' : 'Nonaktif ❌',    inline: true },
-          )
-          .setTimestamp(),
-      ],
+  try {
+    await handleSlashCommand(interaction, client, config);
+  } catch (error) {
+    console.error(`[${config.name}] Perintah slash gagal:`, error.message);
+    const response = {
+      content: 'Perintah gagal diproses. Periksa konfigurasi dan izin bot.',
       ephemeral: true,
-    });
+    };
+    if (interaction.replied || interaction.deferred) {
+      await interaction.followUp(response);
+    } else {
+      await interaction.reply(response);
+    }
   }
 });
 
 async function registerSlashCommands() {
-  const commands = [
-    new SlashCommandBuilder().setName('status').setDescription('Lihat status Briellprstt | Bot'),
-  ].map(c => c.toJSON());
-  const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
-  try {
-    await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: commands });
-    console.log('[BOT] Slash commands terdaftar!');
-  } catch (e) {
-    console.error('[BOT] Slash command error:', e.message);
-  }
+  const rest = new REST({ version: '10' }).setToken(config.token);
+  const route = config.server.guildId
+    ? Routes.applicationGuildCommands(config.clientId, config.server.guildId)
+    : Routes.applicationCommands(config.clientId);
+  await rest.put(route, { body: commands });
+  console.log(`[${config.name}] Slash command terdaftar.`);
 }
 
-registerSlashCommands();
-client.login(process.env.DISCORD_TOKEN);
+async function start() {
+  validateConfig();
+  await registerSlashCommands();
+  await client.login(config.token);
+}
+
+client.on('error', error => {
+  console.error(`[${config.name}] Koneksi Discord error:`, error.message);
+});
+
+start().catch(error => {
+  console.error(`[${config.name}] Gagal dijalankan:`, error.message);
+  chatSessions.clear();
+  process.exitCode = 1;
+  process.exit();
+});

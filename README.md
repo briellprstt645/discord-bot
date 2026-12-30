@@ -61,15 +61,19 @@ npm start
 
 Untuk pengembangan, jalankan `npm run dev`. Perintah `npm test` menjalankan pengujian otomatis.
 
-## Deploy ke Railway
+## Deployment dan integrasi web
 
-1. Push repository ke GitHub dan hubungkan repository tersebut ke Railway.
-2. Buat service dari repository. Railway menggunakan `npm start` sebagai perintah start.
-3. Tambahkan `DISCORD_TOKEN`, `CLIENT_ID`, dan `OWNER_ID` di **Variables**. Tambahkan konfigurasi lain hanya jika fiturnya dibutuhkan.
-4. Deploy dan periksa log sampai terlihat `Discord-bot` online.
-5. Untuk mempertahankan riwayat moderasi setelah redeploy, pasang Railway Volume pada `/app/data` dan set `DB_PATH=/app/data/violations.db`.
+Bot dapat dijalankan di VPS, container, layanan cloud, atau server yang sama dengan website Anda. Pilih platform yang mendukung proses Node.js berjalan terus-menerus; tidak ada ketergantungan pada penyedia deployment tertentu.
 
-Jangan mengandalkan penyimpanan filesystem sementara untuk database produksi. Jika volume persisten tidak tersedia, data lokal dapat hilang saat service dibuat ulang.
+1. Pastikan server menggunakan Node.js 18 atau lebih baru.
+2. Ambil repository dan pasang dependency dengan `npm ci`.
+3. Atur start command menjadi `npm start`.
+4. Isi `DISCORD_TOKEN`, `CLIENT_ID`, dan `OWNER_ID` sebagai environment variables pada platform. Isi ID server/channel dan API key hanya jika fiturnya diperlukan.
+5. Pastikan proses tetap berjalan sebagai worker/background service dan periksa log sampai bot online.
+
+Untuk memasangkan bot dengan website sendiri, jalankan bot sebagai proses terpisah pada server yang sama atau hubungkan keduanya melalui API/database yang Anda kelola. Bot ini belum menyediakan HTTP API atau sinkronisasi web bawaan; integrasi tersebut perlu ditambahkan sesuai backend dan skema data website Anda. Jangan menjalankan beberapa instance bot dengan database lokal yang sama.
+
+Database moderasi dan daftar akses disimpan di folder `data`. Gunakan disk persisten atau database eksternal jika platform menghapus filesystem saat proses dibuat ulang. Jika memakai lokasi database lain, atur `DB_PATH` ke lokasi tersebut.
 
 ## Perintah
 
@@ -120,8 +124,9 @@ Perintah moderasi hanya dapat dipakai owner dan pengguna yang diberi akses. Past
 │   ├── detector.js
 │   └── reporter.js
 ├── .env.example
+├── Procfile
 ├── package.json
-└── railway.toml
+└── test/
 ```
 
 ## Keamanan
