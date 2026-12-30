@@ -133,7 +133,7 @@ async function sendViolationReport({ user, guild, channel, violation, count, act
       },
     ],
     footer: {
-      text: `Briellprstt | Bot — Violation Reporter | ${timestamp}`,
+      text: `Discord-bot — Violation Reporter | ${timestamp}`,
     },
     timestamp: new Date().toISOString(),
   };
