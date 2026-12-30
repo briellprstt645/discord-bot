@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────
 //  commands/public.js — Command untuk SEMUA ORANG
-//  Prefix: -Briell
+//  Prefix: -discord
 // ─────────────────────────────────────────────────────────
 const { EmbedBuilder } = require('discord.js');
 
@@ -16,7 +16,7 @@ function getTarget(message, args) {
   return message.author;
 }
 
-// -Briell profile [@user / reply]
+// -discord profile [@user / reply]
 async function cmdProfile(message, args) {
   const target = getTarget(message, args);
   if (!target) return message.reply('User tidak ditemukan!');
@@ -40,14 +40,14 @@ async function cmdProfile(message, args) {
       { name: 'Role Tertinggi',value: member?.roles?.highest?.toString() || 'N/A',                                       inline: true },
     )
     .setImage(bannerUrl || null)
-    .setFooter({ text: 'Briellprstt | Bot — Profile Viewer' })
+    .setFooter({ text: 'Discord-bot — Profile Viewer' })
     .setTimestamp();
 
   await message.reply({ embeds: [embed] });
   await message.channel.send({ content: `Avatar ${target.username}: ${avatarUrl}` });
 }
 
-// -Briell avatar [@user / reply]
+// -discord avatar [@user / reply]
 async function cmdAvatar(message, args) {
   const target = getTarget(message, args);
   if (!target) return message.reply('User tidak ditemukan!');
@@ -63,7 +63,7 @@ async function cmdAvatar(message, args) {
   await message.reply({ embeds: [embed] });
 }
 
-// -Briell userinfo [@user / reply]
+// -discord userinfo [@user / reply]
 async function cmdUserInfo(message, args) {
   const target = getTarget(message, args);
   if (!target) return message.reply('User tidak ditemukan!');
@@ -89,13 +89,13 @@ async function cmdUserInfo(message, args) {
       { name: 'Boost?',        value: member?.premiumSince ? 'Ya' : 'Tidak',                                        inline: true },
       { name: 'Roles',         value: roles,                                                                         inline: false },
     )
-    .setFooter({ text: 'Briellprstt | Bot' })
+    .setFooter({ text: 'Discord-bot' })
     .setTimestamp();
 
   await message.reply({ embeds: [embed] });
 }
 
-// -Briell serverinfo
+// -discord serverinfo
 async function cmdServerInfo(message) {
   const g = message.guild;
   await g.fetch();
@@ -116,13 +116,13 @@ async function cmdServerInfo(message) {
       { name: 'Verifikasi',   value: g.verificationLevel.toString(),                         inline: true },
     )
     .setImage(g.bannerURL({ size: 1024 }) || null)
-    .setFooter({ text: 'Briellprstt | Bot' })
+    .setFooter({ text: 'Discord-bot' })
     .setTimestamp();
 
   await message.reply({ embeds: [embed] });
 }
 
-// -Briell ping
+// -discord ping
 async function cmdPing(message) {
   const sent = await message.reply('Mengukur ping...');
   const latency = sent.createdTimestamp - message.createdTimestamp;
@@ -136,58 +136,58 @@ async function cmdPing(message) {
           { name: 'Bot Latency', value: `${latency}ms`,                            inline: true },
           { name: 'API Latency', value: `${Math.round(message.client.ws.ping)}ms`, inline: true },
         )
-        .setFooter({ text: 'Briellprstt | Bot' }),
+        .setFooter({ text: 'Discord-bot' }),
     ],
   });
 }
 
-// -Briell say [pesan]
+// -discord say [pesan]
 async function cmdSay(message, args) {
-  if (!args.length) return message.reply('Tulis pesan yang mau dikirim!\nContoh: `-Briell say Halo semua!`');
+  if (!args.length) return message.reply('Tulis pesan yang mau dikirim!\nContoh: `-discord say Halo semua!`');
   const text = args.join(' ');
   await message.delete().catch(() => {});
   await message.channel.send(text);
 }
 
-// -Briell help
-async function cmdHelp(message, args, isOwner, isWhitelist) {
+// -discord help
+async function cmdHelp(message, args, isOwner, isWhitelist, prefix = '-discord') {
   const publicCmds = [
-    { cmd: '-Briell profile [@/reply]',  desc: 'Tampilkan profil lengkap user' },
-    { cmd: '-Briell avatar [@/reply]',   desc: 'Tampilkan avatar user ukuran besar' },
-    { cmd: '-Briell userinfo [@/reply]', desc: 'Info detail user (join, role, dll)' },
-    { cmd: '-Briell serverinfo',         desc: 'Info lengkap server' },
-    { cmd: '-Briell ping',               desc: 'Cek latency bot' },
-    { cmd: '-Briell say [pesan]',        desc: 'Bot mengirim ulang pesanmu' },
-    { cmd: '-Briell help',               desc: 'Tampilkan daftar command ini' },
+    { cmd: `${prefix} profile [@/reply]`,  desc: 'Tampilkan profil lengkap anggota' },
+    { cmd: `${prefix} avatar [@/reply]`,   desc: 'Tampilkan avatar anggota' },
+    { cmd: `${prefix} userinfo [@/reply]`, desc: 'Lihat informasi anggota' },
+    { cmd: `${prefix} serverinfo`,         desc: 'Lihat informasi server' },
+    { cmd: `${prefix} ping`,               desc: 'Periksa latensi bot' },
+    { cmd: `${prefix} say [pesan]`,        desc: 'Kirim pesan melalui bot' },
+    { cmd: `${prefix} help`,               desc: 'Tampilkan daftar perintah' },
   ];
 
   const modCmds = [
-    { cmd: '-Briell kick [@] [alasan]',  desc: 'Kick member dari server' },
-    { cmd: '-Briell ban [@] [alasan]',   desc: 'Ban member permanen' },
-    { cmd: '-Briell unban [ID]',         desc: 'Unban user berdasarkan ID' },
-    { cmd: '-Briell mute [@] [durasi]',  desc: 'Timeout member (cth: 10m / 1h / 1d)' },
-    { cmd: '-Briell unmute [@]',         desc: 'Hapus timeout member' },
-    { cmd: '-Briell warn [@] [alasan]',  desc: 'Beri peringatan ke member' },
-    { cmd: '-Briell warnings [@]',       desc: 'Lihat pelanggaran member' },
-    { cmd: '-Briell clear [jumlah]',     desc: 'Hapus pesan (max 100)' },
-    { cmd: '-Briell slowmode [detik]',   desc: 'Set slowmode channel (0 = off)' },
-    { cmd: '-Briell lock',               desc: 'Kunci channel (tidak bisa chat)' },
-    { cmd: '-Briell unlock',             desc: 'Buka kunci channel' },
+    { cmd: `${prefix} kick [@] [alasan]`,  desc: 'Kick anggota dari server' },
+    { cmd: `${prefix} ban [@] [alasan]`,   desc: 'Ban anggota dari server' },
+    { cmd: `${prefix} unban [ID]`,         desc: 'Unban user berdasarkan ID' },
+    { cmd: `${prefix} mute [@] [durasi]`,  desc: 'Timeout anggota (contoh: 10m / 1h / 1d)' },
+    { cmd: `${prefix} unmute [@]`,         desc: 'Hapus timeout anggota' },
+    { cmd: `${prefix} warn [@] [alasan]`,  desc: 'Beri peringatan kepada anggota' },
+    { cmd: `${prefix} warnings [@]`,       desc: 'Lihat catatan moderasi' },
+    { cmd: `${prefix} clear [jumlah]`,     desc: 'Hapus hingga 100 pesan' },
+    { cmd: `${prefix} slowmode [detik]`,   desc: 'Atur slowmode channel' },
+    { cmd: `${prefix} lock`,               desc: 'Kunci channel' },
+    { cmd: `${prefix} unlock`,             desc: 'Buka kunci channel' },
   ];
 
   const ownerCmds = [
-    { cmd: '-Briell whitelist add [@]',    desc: 'Tambah user ke whitelist mod' },
-    { cmd: '-Briell whitelist remove [@]', desc: 'Hapus user dari whitelist mod' },
-    { cmd: '-Briell whitelist list',       desc: 'Lihat daftar whitelist' },
-    { cmd: '-Briell reset [@]',            desc: 'Reset pelanggaran user' },
-    { cmd: '-Briell announce [pesan]',     desc: 'Kirim pengumuman resmi dari bot' },
+    { cmd: `${prefix} whitelist add [@]`,    desc: 'Beri akses perintah moderasi' },
+    { cmd: `${prefix} whitelist remove [@]`, desc: 'Cabut akses perintah moderasi' },
+    { cmd: `${prefix} whitelist list`,       desc: 'Lihat daftar moderator berakses' },
+    { cmd: `${prefix} reset [@]`,            desc: 'Hapus catatan moderasi anggota' },
+    { cmd: `${prefix} announce [pesan]`,     desc: 'Kirim pengumuman server' },
   ];
 
   const embed = new EmbedBuilder()
     .setColor('#5865F2')
-    .setTitle('Briellprstt | Bot — Daftar Command')
+    .setTitle('Discord-bot — Perintah')
     .setThumbnail(message.client.user.displayAvatarURL())
-    .setDescription('Prefix: **`-Briell`** — Huruf kapital/kecil tidak berpengaruh\n`[@]` = mention atau reply')
+    .setDescription(`Prefix: **\`${prefix}\`**\n\`[@]\` berarti mention atau balas pesan`)
     .addFields({
       name: 'Public — Semua Orang',
       value: publicCmds.map(c => `\`${c.cmd}\`\n┗ ${c.desc}`).join('\n'),
@@ -211,7 +211,7 @@ async function cmdHelp(message, args, isOwner, isWhitelist) {
   }
 
   embed
-    .setFooter({ text: 'Briellprstt | Bot — Jika command salah: "saya gak ngerti wiwok detok"' })
+    .setFooter({ text: 'Discord-bot' })
     .setTimestamp();
 
   await message.reply({ embeds: [embed] });

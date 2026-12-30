@@ -5,7 +5,7 @@ const { EmbedBuilder } = require('discord.js');
 const { resetViolations } = require('../database');
 const { loadWhitelist, saveWhitelist } = require('../whitelist');
 
-// -Briell whitelist add/remove/list [@]
+// -discord whitelist add/remove/list [@]
 async function cmdWhitelist(message, args) {
   const sub    = (args[0] || '').toLowerCase();
   const target = message.mentions.users.first();
@@ -20,12 +20,12 @@ async function cmdWhitelist(message, args) {
           ? whitelist.map((id, i) => `**${i + 1}.** <@${id}> (\`${id}\`)`).join('\n')
           : 'Belum ada yang di-whitelist.'
       )
-      .setFooter({ text: 'Briellprstt | Bot — Whitelist' })
+      .setFooter({ text: 'Discord-bot — Whitelist' })
       .setTimestamp();
     return message.reply({ embeds: [embed] });
   }
 
-  if (!target) return message.reply('Mention user yang mau di-whitelist!\nContoh: `-Briell whitelist add @user`');
+  if (!target) return message.reply('Mention user yang mau di-whitelist!\nContoh: `-discord whitelist add @user`');
 
   if (sub === 'add') {
     if (whitelist.includes(target.id))
@@ -47,7 +47,7 @@ async function cmdWhitelist(message, args) {
   return message.reply('Sub-command tidak valid!\nGunakan: `add`, `remove`, atau `list`');
 }
 
-// -Briell reset [@]
+// -discord reset [@]
 async function cmdReset(message, args) {
   const target = message.mentions.users.first();
   if (!target) return message.reply('Mention user yang mau di-reset pelanggarannya!');
@@ -60,10 +60,10 @@ async function cmdReset(message, args) {
   }
 }
 
-// -Briell announce [pesan]
+// -discord announce [pesan]
 async function cmdAnnounce(message, args) {
   if (!args.length)
-    return message.reply('Tulis isi pengumuman!\nContoh: `-Briell announce Server akan maintenance jam 8 malam!`');
+    return message.reply('Tulis isi pengumuman!\nContoh: `-discord announce Server akan maintenance jam 8 malam!`');
 
   const text = args.join(' ');
   await message.delete().catch(() => {});
@@ -73,7 +73,7 @@ async function cmdAnnounce(message, args) {
     .setTitle('Pengumuman')
     .setDescription(text)
     .setThumbnail(message.guild.iconURL())
-    .setFooter({ text: `Briellprstt | Bot — ${message.guild.name}` })
+    .setFooter({ text: `Discord-bot — ${message.guild.name}` })
     .setTimestamp();
 
   await message.channel.send({ content: '@everyone', embeds: [embed] });
